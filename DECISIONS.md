@@ -78,3 +78,34 @@ plausibly informative, so discarding that signal by plain imputation would be a 
 value was missing, which gets both behaviours without hand-written feature code.
 
 ---
+
+## PRE-REGISTRATION P1 — macro features under covariate shift
+
+*Committed before the ablation was run.*
+
+**Observation that motivates it.** Under the temporal split every model does badly
+(best val lift 1.91×, ROC-AUC 0.634) while under the random split the same configurations
+reach 4.21× and 0.805. Additionally the most flexible family (HistGradientBoosting) is the
+**worst** temporally (1.35–1.48×) and competitive randomly (4.13–4.18×).
+
+**Hypothesis.** The five macroeconomic indicators (`emp.var.rate`, `cons.price.idx`,
+`cons.conf.idx`, `euribor3m`, `nr.employed`) are the dominant cause. They are near-constant
+within the training period and move outside its observed range afterwards, so a model that
+leans on them must extrapolate. Flexible models lean on them harder, which explains the
+inversion of the model ranking between the two splits.
+
+**Procedure.** Re-run all 7 configurations under both splits with the macro block removed
+(`--drop-macro`), giving a 2×2 design (split × feature regime), 28 runs total, same seed,
+same cut points, no other change.
+
+**Decision criterion, fixed in advance.**
+
+- H1 is **supported** if dropping the macro block *improves* temporal validation lift for
+  the boosting family, and the temporal model ranking moves toward the random-split
+  ranking.
+- H1 is **refuted** if temporal lift does not improve, or degrades, for the boosting
+  family.
+
+Either outcome is reported. If refuted, the macro features are not the explanation and the
+collapse is attributed to genuine concept drift in the campaign itself.
+---
