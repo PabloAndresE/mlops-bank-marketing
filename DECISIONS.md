@@ -251,3 +251,29 @@ ensembles, roughly six times smaller than the gap it was supposed to explain awa
 candidate was fixed by a rule declared before test was consulted, and re-selecting now
 would be the post-hoc move this log exists to prevent. What changed is the strength of the
 claim the README is allowed to make about *why* it won.
+
+---
+
+## Note on the commit history
+
+The history was reorganised into thematic commits on the same day the work was done. The
+rebuilt tree is byte-identical to the one it replaced — only the grouping changed, nothing
+was added or removed — and the original is preserved under the `original-history` tag.
+
+No commit date was forged. Every commit carries its real timestamp, which means the whole
+history sits within one working session; that is simply what happened.
+
+The property that makes the pre-registrations evidence is preserved and can be checked:
+
+```bash
+git show <pre-register-P1>:DECISIONS.md | grep -c '^## RESULT P1'   # 0
+git ls-tree -r --name-only <pre-register-P1> | grep -c nomacro      # 0
+git show <pre-register-P2>:DECISIONS.md | grep -c '^## RESULT P2'   # 0
+git ls-tree -r --name-only <pre-register-P2> | grep -c seed_sweep   # 0
+```
+
+Each pre-registration commit contains the hypothesis and the decision criterion, and
+neither the results nor the code and artifacts that produced them. Those arrive in a later
+commit. One caveat worth stating plainly: because modules were grouped by theme rather than
+replayed change by change, intermediate commits are not all independently runnable — the
+tree is only guaranteed complete at `HEAD`.
