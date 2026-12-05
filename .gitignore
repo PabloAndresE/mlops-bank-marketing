@@ -7,8 +7,10 @@ artifacts/*/
 # ...but keep the final evaluation figures: they are the report's evidence.
 !artifacts/final_evaluation/
 *.pkl
-# The exported pipeline is a 7.9 MB binary; `make select` regenerates it from MLflow.
 *.joblib
+# ...except the exported pipeline: it is a named deliverable ("pipeline exportado") and
+# at 7.9 MB it is well inside GitHub's limits. `make select` regenerates it from MLflow.
+!exports/bank_marketing_pipeline.joblib
 
 # Python
 .venv/
