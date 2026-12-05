@@ -102,13 +102,17 @@ def clean(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """
     df = df.copy()
 
-    # Order matters: dedup before splitting so an identical row cannot sit in both train
-    # and test. `keep="first"` preserves chronological order of the survivors.
+    # Order matters. `duration` is dropped FIRST, then rows are deduplicated: two records
+    # identical in every feature and in the target but differing only in call length are
+    # the same observation for a model that cannot see call length. Deduplicating before
+    # the drop hides them — measured: 12 duplicates with `duration` present, 1784 without.
+    df = df.drop(columns=LEAKY_COLUMNS)
+
+    # Dedup before splitting so an identical observation cannot land on both sides.
+    # `keep="first"` preserves the chronological order of the survivors.
     n_before = len(df)
     df = df.drop_duplicates(keep="first").reset_index(drop=True)
     n_dropped = n_before - len(df)
-
-    df = df.drop(columns=LEAKY_COLUMNS)
 
     df["was_contacted_before"] = (df["pdays"] != PDAYS_SENTINEL).astype(int)
     df["pdays_since_contact"] = df["pdays"].replace(PDAYS_SENTINEL, np.nan)
