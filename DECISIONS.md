@@ -127,3 +127,52 @@ are customers indistinguishable under the available features who answered differ
 they set a hard ceiling on achievable precision.
 
 ---
+
+## RESULT P1 — supported on the primary criterion, partially on the secondary
+
+Run after the pre-registration above was committed (`git log` shows the order). All numbers
+are validation lift over prevalence, 28 runs.
+
+**Primary criterion — boosting improves temporally without the macro block: SUPPORTED.**
+
+| configuration | temporal + macro | temporal − macro | change |
+|---|---|---|---|
+| `hgb_lr0.03_deep` | 1.14× | **1.91×** | +68% |
+| `hgb_lr0.1` | 1.54× | **1.94×** | +26% |
+| `rf_depth20` | 1.50× | **2.12×** | +41% |
+| `rf_depth10` | 1.70× | **2.18×** | +28% |
+| `logreg_balanced_C1` | 1.85× | 1.93× | +4% |
+
+`hgb_lr0.03_deep` with macro features scores 1.14× — barely above the trivial baseline,
+despite being the strongest family under a random split. The ordering by how much each
+family gains is itself the evidence: the more flexible the model, the more the macro block
+was hurting it, exactly as predicted.
+
+The mirror image holds, which is the part that makes the mechanism credible rather than
+coincidental. Under the random split, removing the same columns **costs** performance:
+
+| configuration | random + macro | random − macro | change |
+|---|---|---|---|
+| `hgb_lr0.1` | 4.38× | 3.98× | −9% |
+| `rf_depth20` | 4.31× | 3.93× | −9% |
+| `logreg_balanced_C1` | 4.12× | 3.81× | −8% |
+
+Same columns, same models, same seed: **+28 to +68% when extrapolating, −8 to −9% when
+interpolating.** The macro indicators are a predictor borrowed from the future.
+
+**Secondary criterion — temporal ranking moves toward the random ranking: PARTIAL.**
+
+Stated honestly because it was in the criterion. Removing the macro block does move the
+temporal ranking: tree ensembles go from losing to logistic regression (temporal+macro:
+logreg 1.85× > rf 1.70×) to beating it (temporal−macro: rf 2.18× > logreg 1.93×), which is
+the random-split ordering. But the alignment is incomplete — boosting is the top family
+under both random regimes and still sits below random forest temporally. So the macro
+block explains most of the inversion, not all of it, and some genuine drift in how the
+campaign itself behaved remains unaccounted for.
+
+**What does not change.** Removing the macro block does not rescue the model. The best
+temporal validation lift is 2.18× against 4.38× for the random split, and the held-out test
+score is worse still. The macro features were making a bad situation worse; they were not
+the cause of it.
+
+---
