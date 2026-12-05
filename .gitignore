@@ -4,6 +4,8 @@ mlruns.db
 mlruns/
 mlartifacts/
 artifacts/*/
+# ...but keep the final evaluation figures: they are the report's evidence.
+!artifacts/final_evaluation/
 *.pkl
 *.joblib
 
