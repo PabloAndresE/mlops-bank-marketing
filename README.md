@@ -165,8 +165,25 @@ mlflow.search_runs(
 )
 ```
 
+### Accessing the tracking data without running anything
+
+`mlflow_tracking.db` (2.1 MB) is **committed**: all 63 runs across both experiments, 1078
+metrics and 748 parameters, with artifact paths rewritten repository-relative so it opens
+from a fresh clone.
+
 ```bash
-make ui   # mlflow ui --backend-store-uri sqlite:///mlruns.db --port 5000
+make ui-committed   # mlflow ui --backend-store-uri sqlite:///mlflow_tracking.db
+```
+
+Metrics, parameters, tags, the run hierarchy and the dataset inputs are all browsable
+immediately. The binary artifacts (fitted pipelines and per-run figures) are **not**
+committed — they total 1.5 GB — so artifact links in that view will be empty. The figures
+that the report actually relies on are committed separately under
+`artifacts/final_evaluation/`, and `make train && make seeds` regenerates everything else.
+
+```bash
+make ui       # the live local database, after running make train
+make bundle   # regenerate the portable mlflow_tracking.db
 ```
 
 UI evidence in [`reports/`](reports/):

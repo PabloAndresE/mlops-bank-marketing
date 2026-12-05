@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 RAW := data/raw/unzipped/ba/bank-additional/bank-additional-full.csv
 
-.PHONY: all setup data train seeds select predict test ui clean
+.PHONY: all setup data train seeds select predict test ui bundle clean
 
 all: data train select predict
 
@@ -42,5 +42,12 @@ test:
 ui:
 	.venv/bin/mlflow ui --backend-store-uri sqlite:///mlruns.db --port 5000
 
+# Browse the committed tracking database from a fresh clone, no training required.
+ui-committed:
+	.venv/bin/mlflow ui --backend-store-uri sqlite:///mlflow_tracking.db --port 5000
+
+bundle:
+	$(PY) -m src.export_tracking
+
 clean:
-	rm -rf mlruns.db mlartifacts artifacts
+	rm -rf mlruns.db mlartifacts mlruns artifacts exports
