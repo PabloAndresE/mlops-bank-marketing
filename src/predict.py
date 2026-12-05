@@ -65,7 +65,23 @@ def main() -> None:
     schema = load_schema()
 
     print(f"loading {args.model_uri}")
-    model = mlflow.sklearn.load_model(args.model_uri)
+    try:
+        model = mlflow.sklearn.load_model(args.model_uri)
+    except Exception as exc:
+        # A fresh clone has the committed tracking database but no local registry, so
+        # this is the first thing a reviewer hits. Say what to run instead of raising a
+        # SQLAlchemy traceback at them.
+        raise SystemExit(
+            f"Could not load {args.model_uri}.\n"
+            "The model registry is created locally by the training pipeline. Run:\n"
+            "    make train && make select\n"
+            "Alternatively, score with the exported pipeline, which needs no registry:\n"
+            "    python -c \"import joblib,json,pandas as pd; \\\n"
+            "        p=joblib.load('exports/bank_marketing_pipeline.joblib'); \\\n"
+            "        print(p.predict_proba(pd.DataFrame("
+            "json.load(open('exports/input_example.json'))))[:,1])\"\n"
+            f"\nUnderlying error: {type(exc).__name__}: {exc}"
+        ) from exc
     print(f"  source run : {schema['source_run_name']}")
     print(f"  dataset sha: {schema['dataset_sha256'][:16]}...")
     print(f"  test lift  : {schema['test_metrics']['ap_lift_over_prevalence']:.3f}x")

@@ -30,13 +30,15 @@ train: data
 select:
 	$(PY) -m src.select
 
-seeds:
+seeds: data
 	$(PY) -m src.seed_sweep --seeds 42 43 44 45 46
 
 predict:
 	$(PY) -m src.predict
 
-test:
+# Depends on `data`: the suite asserts properties of the real dataset (leakage controls,
+# collision rates, split ordering), so it cannot run against nothing.
+test: data
 	$(PY) -m pytest -q tests/
 
 ui:
