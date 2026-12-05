@@ -210,3 +210,44 @@ was ever consulted, and re-selecting now would be exactly the post-hoc move this
 to prevent. What changes is the *strength of the claim* the README is allowed to make.
 
 ---
+
+## RESULT P2 — hypothesis REFUTED: the ranking is real
+
+Run after the pre-registration above was committed. 6 configurations × 5 seeds (42–46),
+`temporal`/`nomacro`, 30 replicate runs in `bank_marketing_taller1_seeds`.
+
+| configuration | lift mean | std | min | max | overfit gap |
+|---|---|---|---|---|---|
+| `rf_depth10` | **2.1845** | 0.0160 | 2.1708 | 2.2105 | −0.0279 ± 0.0016 |
+| `rf_depth20` | 2.0985 | 0.0128 | 2.0855 | 2.1158 | **+0.2845** ± 0.0025 |
+| `hgb_lr0.03_deep` | 1.9818 | 0.0595 | 1.9149 | 2.0670 | +0.0327 ± 0.0149 |
+| `hgb_lr0.1` | 1.9709 | 0.0446 | 1.9289 | 2.0429 | +0.0368 ± 0.0096 |
+| `logreg_balanced_C0.05` | 1.9557 | 0.0000 | 1.9557 | 1.9557 | −0.0528 ± 0.0000 |
+| `logreg_balanced_C1` | 1.9339 | 0.0000 | 1.9339 | 1.9339 | −0.0426 ± 0.0000 |
+
+**I predicted the top-2 ranges would overlap. They do not.** `rf_depth10`'s worst seed
+(2.1708) beats `rf_depth20`'s best (2.1158); the means are separated by 5.93 pooled
+standard deviations. The ordering is established at this sample size, and the selection
+therefore stands on the primary metric exactly as declared — it does not need the overfit
+gap as a crutch.
+
+The README previously stated that "differences below ~0.1× should not be read as real" and
+that the top-2 ordering was "within plausible seed noise". That was an assertion, never a
+measurement, and it was wrong: training variance here is 0.013–0.016× for the tree
+ensembles, roughly six times smaller than the gap it was supposed to explain away. Corrected.
+
+**Secondary observations.**
+
+- Both logistic configurations have **exactly zero** variance. `lbfgs` on a fixed design
+  matrix is deterministic and `random_state` never gets used, which is the expected result
+  and a cheap sanity check that the sweep is actually varying what it claims to vary.
+- Boosting is the **noisiest** family (std 0.045–0.060, 3–4× the forests). `early_stopping`
+  carves its own internal validation slice by seed, so the stopping point moves. Worth
+  knowing before anyone reads a single boosting run as a precise number.
+- `rf_depth20`'s overfit gap is +0.2845 ± 0.0025 — extremely stable. Its memorisation of
+  the training period is a structural property of the configuration, not a seed artifact.
+
+**What does not change.** The selected model, the test score, and the headline finding. The
+candidate was fixed by a rule declared before test was consulted, and re-selecting now
+would be the post-hoc move this log exists to prevent. What changed is the strength of the
+claim the README is allowed to make about *why* it won.
