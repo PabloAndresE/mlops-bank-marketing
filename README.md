@@ -173,10 +173,10 @@ UI evidence in [`reports/`](reports/):
 
 | | |
 |---|---|
-| `mlflow_ui_28_runs.png` | run table, "28 matching runs", registered model linked from the selected run |
-| `mlflow_run_selected.png` | the selected run: 35 metrics, 26 params, all tags, `bank-marketing-propensity v1` |
+| `mlflow_ui_runs.png` | "32 matching runs", the four parent sweeps collapsed over their candidates |
+| `mlflow_run_selected.png` | the selected run: 35 metrics, 26 params, `Parent run: sweep__temporal__nomacro`, the logged dataset `bank-marketing-train-temporal-nomacro (74adfc578bf77a7f)`, all tags, and `bank-marketing-propensity v1` |
 
-![MLflow run table](reports/mlflow_ui_28_runs.png)
+![MLflow run table](reports/mlflow_ui_runs.png)
 ![Selected run](reports/mlflow_run_selected.png)
 
 ## Comparison and selection
