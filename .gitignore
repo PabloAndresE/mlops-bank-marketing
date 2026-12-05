@@ -7,6 +7,7 @@ artifacts/*/
 # ...but keep the final evaluation figures: they are the report's evidence.
 !artifacts/final_evaluation/
 *.pkl
+# The exported pipeline is a 7.9 MB binary; `make select` regenerates it from MLflow.
 *.joblib
 
 # Python

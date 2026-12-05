@@ -1,0 +1,142 @@
+{
+  "registered_model": "bank-marketing-propensity",
+  "version": 1,
+  "alias": "champion",
+  "model_uri": "models:/bank-marketing-propensity@champion",
+  "source_run_id": "33920cae87fb4fc5b0b50dccf9d5dedf",
+  "source_run_name": "rf_depth10__temporal__nomacro",
+  "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
+  "split_strategy": "temporal",
+  "feature_regime": "nomacro",
+  "primary_metric": "average_precision",
+  "selection_rule": "max val AP lift within temporal/nomacro",
+  "validation_metrics": {
+    "ap_lift_over_prevalence": 2.1831500800645887,
+    "average_precision": 0.24450099018825203,
+    "roc_auc": 0.6695535158761359
+  },
+  "test_metrics": {
+    "average_precision": 0.4817311128798341,
+    "ap_lift_over_prevalence": 1.220013970965167,
+    "prevalence": 0.39485704618507866,
+    "roc_auc": 0.6130811341334083,
+    "f1": 0.5529986052998606,
+    "precision": 0.466196355085244,
+    "recall": 0.6795201371036846,
+    "recall_at_10pct": 0.12339331619537275,
+    "recall_at_20pct": 0.2480719794344473,
+    "brier": 0.2500121944028437
+  },
+  "input_features": {
+    "categorical": [
+      "job",
+      "marital",
+      "education",
+      "default",
+      "housing",
+      "loan",
+      "contact",
+      "month",
+      "day_of_week",
+      "poutcome"
+    ],
+    "numeric": [
+      "age",
+      "campaign",
+      "previous",
+      "pdays_since_contact"
+    ],
+    "binary": [
+      "was_contacted_before"
+    ]
+  },
+  "dtypes": {
+    "job": "str",
+    "marital": "str",
+    "education": "str",
+    "default": "str",
+    "housing": "str",
+    "loan": "str",
+    "contact": "str",
+    "month": "str",
+    "day_of_week": "str",
+    "poutcome": "str",
+    "age": "int64",
+    "campaign": "int64",
+    "previous": "int64",
+    "pdays_since_contact": "float64",
+    "was_contacted_before": "int64"
+  },
+  "categorical_levels": {
+    "job": [
+      "admin.",
+      "blue-collar",
+      "entrepreneur",
+      "housemaid",
+      "management",
+      "retired",
+      "self-employed",
+      "services",
+      "student",
+      "technician",
+      "unemployed"
+    ],
+    "marital": [
+      "divorced",
+      "married",
+      "single"
+    ],
+    "education": [
+      "basic.4y",
+      "basic.6y",
+      "basic.9y",
+      "high.school",
+      "illiterate",
+      "professional.course",
+      "university.degree"
+    ],
+    "default": [
+      "no"
+    ],
+    "housing": [
+      "no",
+      "yes"
+    ],
+    "loan": [
+      "no",
+      "yes"
+    ],
+    "contact": [
+      "cellular",
+      "telephone"
+    ],
+    "month": [
+      "apr",
+      "aug",
+      "dec",
+      "jul",
+      "jun",
+      "mar",
+      "may",
+      "nov",
+      "oct",
+      "sep"
+    ],
+    "day_of_week": [
+      "fri",
+      "mon",
+      "thu",
+      "tue",
+      "wed"
+    ],
+    "poutcome": [
+      "failure",
+      "nonexistent",
+      "success"
+    ]
+  },
+  "output": {
+    "predict_proba": "[P(no), P(yes)] \u2014 use column 1",
+    "note": "Scores are rank-calibrated at best; see Limitations in README."
+  }
+}

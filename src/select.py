@@ -14,13 +14,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import joblib
 import mlflow
 import pandas as pd
 from mlflow.tracking import MlflowClient
 
 from . import data as D
 from . import metrics as M
-from .train import ARTIFACTS, TRACKING_URI
+from .train import ARTIFACTS, EXPORTS, TRACKING_URI
 
 EXPERIMENT = "bank_marketing_taller1"
 REGISTERED_NAME = "bank-marketing-propensity"
@@ -39,7 +40,13 @@ def fetch_runs() -> pd.DataFrame:
     if exp is None:
         raise RuntimeError(f"experiment {EXPERIMENT!r} not found — run src.train first")
 
-    df = mlflow.search_runs(experiment_ids=[exp.experiment_id], max_results=1000)
+    # Exclude the parent sweep runs: they carry no candidate metrics and would show up
+    # as blank rows in the comparison table.
+    df = mlflow.search_runs(
+        experiment_ids=[exp.experiment_id],
+        filter_string="attributes.status = 'FINISHED' AND tags.purpose != 'sweep'",
+        max_results=1000,
+    )
     keep = [
         "run_id", "tags.mlflow.runName", "params.split_strategy",
         "params.feature_regime", "params.model_family", "params.estimator_class",
@@ -160,6 +167,20 @@ def main() -> None:
         json.dumps({"dataframe_records": sample}, indent=2, default=str), encoding="utf-8"
     )
     print(f"wrote {ARTIFACTS / 'sample_request.json'}")
+
+    # --- exports/ : the course's hand-off convention, mirrored here ---------------
+    # MLflow stays the source of truth; these are a portable copy for anyone who does
+    # not have the tracking server. joblib, like cloudpickle, executes code on load.
+    EXPORTS.mkdir(exist_ok=True)
+    joblib.dump(pipe, EXPORTS / "bank_marketing_pipeline.joblib")
+    (EXPORTS / "model_metadata.json").write_text(
+        json.dumps(schema, indent=2), encoding="utf-8"
+    )
+    (EXPORTS / "input_example.json").write_text(
+        json.dumps(sample, indent=2, default=str), encoding="utf-8"
+    )
+    table.to_csv(EXPORTS / "experiment_comparison.csv", index=False)
+    print(f"wrote {EXPORTS}/ (joblib pipeline, metadata, input example, comparison)")
 
 
 if __name__ == "__main__":

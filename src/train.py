@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import time
+import uuid
 from pathlib import Path
 
 import mlflow
@@ -27,7 +29,12 @@ from . import metrics as M
 from .pipeline import build_pipeline, model_zoo
 
 ARTIFACTS = Path("artifacts")
-TRACKING_URI = "sqlite:///mlruns.db"
+EXPORTS = Path("exports")
+
+# Follows the course convention: point MLFLOW_TRACKING_URI at a shared server and the
+# same code logs there instead. Falls back to a local sqlite backend so the repo is
+# runnable with no server up.
+TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlruns.db")
 
 
 def run_all(
@@ -37,6 +44,7 @@ def run_all(
     mlflow.set_tracking_uri(TRACKING_URI)
     mlflow.set_experiment(experiment)
 
+    session_id = uuid.uuid4().hex
     train, val, test, meta = D.build(strategy=split_strategy, seed=seed)
     ARTIFACTS.mkdir(exist_ok=True)
     meta_path = ARTIFACTS / f"dataset_meta_{split_strategy}_{regime}.json"
@@ -47,9 +55,44 @@ def run_all(
     X_va, y_va = D.xy(val, drop_macro=drop_macro)
 
     rows = []
-    for name, cfg in model_zoo(seed).items():
+    # One parent run per (split, regime) cell groups its 7 candidates, so the 2x2 design
+    # is navigable in the UI instead of 28 flat rows.
+    parent_name = f"sweep__{split_strategy}__{regime}"
+    with mlflow.start_run(run_name=parent_name) as parent:
+        mlflow.set_tags(
+            {
+                "session_id": session_id,
+                "purpose": "sweep",
+                "split_strategy": split_strategy,
+                "feature_regime": regime,
+                "dataset_sha256": meta.sha256,
+            }
+        )
+        mlflow.log_params(
+            {
+                "split_strategy": split_strategy,
+                "feature_regime": regime,
+                "seed": seed,
+                "n_candidates": len(model_zoo(seed)),
+            }
+        )
+        rows = _run_candidates(
+            model_zoo(seed), X_tr, y_tr, X_va, y_va, meta, meta_path,
+            split_strategy, regime, seed, session_id, drop_macro,
+        )
+        mlflow.log_metric("best_val_ap_lift",
+                          max(r["val_ap_lift_over_prevalence"] for r in rows))
+    return pd.DataFrame(rows)
+
+
+def _run_candidates(
+    zoo, X_tr, y_tr, X_va, y_va, meta, meta_path,
+    split_strategy, regime, seed, session_id, drop_macro,
+):
+    rows = []
+    for name, cfg in zoo.items():
         run_name = f"{name}__{split_strategy}__{regime}"
-        with mlflow.start_run(run_name=run_name) as run:
+        with mlflow.start_run(run_name=run_name, nested=True) as run:
             pipe = build_pipeline(
                 cfg["estimator"], scale=cfg["scale"], drop_macro=drop_macro
             )
@@ -107,7 +150,36 @@ def run_all(
                     "sklearn_version": sklearn.__version__,
                     "python_version": platform.python_version(),
                     "author": "Pablo Encalada",
+                    # Course convention: lets a whole sweep be filtered in one query,
+                    # e.g. tags.session_id = '...' AND tags.purpose = 'candidate'
+                    "session_id": session_id,
+                    "purpose": "candidate" if cfg["family"] != "baseline" else "baseline",
                 }
+            )
+
+            # MLflow's native dataset tracking: richer than a hash tag, because the UI
+            # can then group runs by the exact input they consumed.
+            mlflow.log_input(
+                mlflow.data.from_pandas(
+                    X_tr.assign(**{D.TARGET: y_tr}),
+                    name=f"bank-marketing-train-{split_strategy}-{regime}",
+                    targets=D.TARGET,
+                    digest=meta.sha256[:16],
+                ),
+                context="training",
+            )
+            mlflow.log_input(
+                mlflow.data.from_pandas(
+                    X_va.assign(**{D.TARGET: y_va}),
+                    name=f"bank-marketing-val-{split_strategy}-{regime}",
+                    targets=D.TARGET,
+                    digest=meta.sha256[:16],
+                ),
+                context="validation",
+            )
+
+            mlflow.log_dict(
+                {c: str(t) for c, t in X_tr.dtypes.items()}, "schema.json"
             )
 
             art_dir = ARTIFACTS / run_name
@@ -125,9 +197,10 @@ def run_all(
                 signature=signature,
                 input_example=input_example,
                 # MLflow 3.x defaults to the skops serializer, which refuses to persist
-                # numpy.dtype objects carried by ColumnTransformer/SimpleImputer. The
-                # pickle-family format round-trips the whole Pipeline; we control the
-                # artifact store, so the usual skops threat model does not apply.
+                # the numpy.dtype objects carried by ColumnTransformer/SimpleImputer.
+                # Same choice and rationale as course notebook 05: cloudpickle avoids
+                # skops' trusted-type lists differing across algorithms and versions.
+                # It can execute code on load, so only load artifacts you produced.
                 serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,
             )
 
@@ -149,7 +222,7 @@ def run_all(
                   f"lift={val_metrics['ap_lift_over_prevalence']:.2f}x "
                   f"roc={val_metrics['roc_auc']:.4f} fit={fit_s:.1f}s")
 
-    return pd.DataFrame(rows)
+    return rows
 
 
 def main() -> None:

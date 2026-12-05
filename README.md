@@ -134,20 +134,36 @@ prior is noise and that should be in the table, not assumed away.
 
 ## MLflow tracking
 
-Backend `sqlite:///mlruns.db`, artifacts in `mlartifacts/`. **28 runs** = 7 configurations
-× 2 split strategies × 2 feature regimes.
+Backend configurable via `MLFLOW_TRACKING_URI` (course convention), defaulting to
+`sqlite:///mlruns.db` so the repo runs with no server up. Artifacts in `mlartifacts/`.
 
-Logged per run: run name, every estimator hyperparameter, seed, dataset SHA-256, split
-strategy, feature regime, validation **and** training metrics (10 each), `fit_seconds`,
-`predict_seconds`, `predict_ms_per_1k_rows`, `overfit_gap_ap`, `n_features_out`, eight
-tags (dataset, hash, leakage controls, primary metric, family, sklearn/python versions,
-author), four evaluation artifacts (PR curve, ROC curve, confusion matrix, classification
-report), the dataset metadata JSON, and the fitted pipeline with **model signature** and
-**input example**.
+**32 runs**: 28 candidates (7 configurations × 2 split strategies × 2 feature regimes)
+grouped under **4 parent sweep runs**, one per cell of the 2×2 design, so the experiment is
+navigable in the UI instead of being 28 flat rows.
 
-Verified via the API on the selected run: **35 metrics, 26 parameters, 13 custom tags**,
-a signature with 15 input columns and a `(-1, 2)` float64 output, a stored input example,
-and three artifact roots (`dataset`, `evaluation`, `final_evaluation`).
+Logged per candidate run: run name, every estimator hyperparameter, seed, dataset SHA-256,
+split strategy, feature regime, validation **and** training metrics (10 each),
+`fit_seconds`, `predict_seconds`, `predict_ms_per_1k_rows`, `overfit_gap_ap`,
+`n_features_out`, 15 custom tags (including `session_id` and `purpose` for one-query
+filtering), four evaluation artifacts (PR curve, ROC curve, confusion matrix,
+classification report), `schema.json`, the dataset metadata JSON, **native dataset
+tracking** via `mlflow.log_input` for both the training and validation frames, and the
+fitted pipeline with **model signature** and **input example**.
+
+Verified via the API on the selected run: **35 metrics, 26 parameters, 15 custom tags**, a
+signature with 15 input columns and a `(-1, 2)` float64 output, a stored input example, two
+logged dataset inputs, and the artifact roots `dataset`, `evaluation`, `final_evaluation`,
+`schema.json`.
+
+Filtering a whole sweep, following the course's query convention:
+
+```python
+mlflow.search_runs(
+    experiment_ids=[exp.experiment_id],
+    filter_string="tags.session_id = '<id>' AND tags.purpose = 'candidate'",
+    order_by=["metrics.val_ap_lift_over_prevalence DESC"],
+)
+```
 
 ```bash
 make ui   # mlflow ui --backend-store-uri sqlite:///mlruns.db --port 5000
@@ -236,6 +252,29 @@ validation/test metrics the service should report. `src/predict.py` validates in
 records against it and **raises on a missing column** rather than letting it become a
 silently imputed median.
 
+## Relation to the course notebooks (04 / 05)
+
+Conventions from the lab notebooks adopted here: `MLFLOW_TRACKING_URI` from the
+environment, `session_id` + `purpose` tags, nested runs under a parent sweep,
+`mlflow.log_input` with `mlflow.data.from_pandas`, `log_dict` for `schema.json`,
+`serialization_format="cloudpickle"`, and an `exports/` folder with the joblib pipeline,
+`model_metadata.json`, `input_example.json` and `experiment_comparison.csv`.
+
+`cloudpickle` is used for the same reason notebook 05 gives — it avoids skops' trusted-type
+lists differing across algorithms and versions. Notebook 04's skops route fails on this
+pipeline for a concrete reason worth noting: a `ColumnTransformer` with `add_indicator=True`
+requires `numpy.dtype` *and* `sklearn.tree._tree.Tree` for the forests, and the list grows
+with every estimator added. Both notebooks are right that these formats execute code on
+load, so only artifacts produced by this repo should be loaded.
+
+Three deliberate departures, with reasons:
+
+| | Notebooks | Here | Why |
+|---|---|---|---|
+| Split | 60/20/20 stratified random | 70/15/15 temporal | The assignment allows a justified equivalent. On synthetic i.i.d. churn a random split is correct; on this dataset it leaks the calendar (measured: 1.8–2.4× inflation). |
+| Ranking metric | `val_f1` from `predict()` at threshold 0.5 | `val_ap_lift_over_prevalence` from `predict_proba` | F1 at a fixed threshold is workable at the notebooks' 21.2% prevalence (verified by re-running their generator at `SEED=42`), where 0.5 sits near a sensible operating point. Here prevalence is 11.7% overall, 5.8% in temporal training and 39.5% in test, so F1 would mostly measure where the threshold landed rather than ranking quality. `val_f1` is still logged on every run, so the notebooks' ordering is reproducible from these runs. |
+| Baseline | none | `DummyClassifier(strategy="prior")` in every sweep | Without it there is no way to tell 1.14× lift (`hgb_lr0.03_deep` temporal) from a working model. That run is barely above the prior and would have read as a legitimate result. |
+
 ## Reproducing
 
 ```bash
@@ -243,8 +282,14 @@ make setup     # venv + pinned dependencies
 make data      # download from UCI, verify SHA-256
 make test      # 11 tests, including the leakage assertions
 make train     # 28 MLflow runs (~1 min)
-make select    # comparison, selection, test evaluation, registry
+make select    # comparison, selection, test evaluation, registry, exports/
 make predict   # load from registry, score without retraining
+```
+
+To log against a shared tracking server instead of local sqlite:
+
+```bash
+export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
 ```
 
 Deterministic given `seed=42` and the pinned versions in `requirements.txt`. The sklearn
@@ -284,4 +329,6 @@ src/predict.py    registry retrieval + inference, no training
 tests/            11 tests, leakage assertions included
 DECISIONS.md      decision log + pre-registration P1 and its result
 artifacts/        comparison table, serving schema, evaluation figures
+exports/          portable hand-off: joblib pipeline, metadata, input example
+reports/          MLflow UI evidence
 ```
