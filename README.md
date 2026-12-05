@@ -1,161 +1,165 @@
-# Taller 1 MLOps — Reproducible pipeline + MLflow tracking
+# Taller 1 MLOps — Pipeline reproducible + tracking con MLflow
 
-Supervised classification on the UCI **Bank Marketing** dataset: will a contacted client
-subscribe to a term deposit? 28 tracked MLflow runs across a 2×2 design, a candidate
-selected on validation only, scored once on a held-out split, and retrieved from the model
-registry for inference without retraining.
+Clasificación supervisada sobre el dataset **Bank Marketing** de UCI: ¿un cliente contactado
+va a contratar un depósito a plazo? 28 runs registrados en MLflow sobre un diseño 2×2, un
+candidato elegido usando solo validación, evaluado una única vez sobre un conjunto reservado,
+y recuperado desde el model registry para inferencia sin reentrenar.
 
-**Author:** Pablo Andrés Encalada Andrade · MMIA 6024, USFQ
+**Autor:** Pablo Andrés Encalada Andrade · MMIA 6024, USFQ
 
 ---
 
-## Findings first
+## Hallazgos primero
 
-**1. A random train/test split on this dataset inflates performance by 1.8–2.4×.**
+**1. Un split aleatorio sobre este dataset infla el desempeño entre 1.8× y 2.4×.**
 
-The file is chronologically ordered (verified: `month` runs in contiguous blocks may→dec
-2008, 2009, 2010, and `nr.employed` decreases monotonically). The macroeconomic features
-therefore encode the calendar. Under a random split the model learns "low euribor ⇒ yes"
-from 2010 rows and applies it to other 2010 rows sitting in the test split — information
-that does not exist when scoring a real prospect.
+El archivo está ordenado cronológicamente (verificado: la columna `month` corre en bloques
+contiguos may→dic 2008, luego 2009, luego 2010, y `nr.employed` decrece de forma monótona).
+Las variables macroeconómicas, entonces, codifican el calendario. Con un split aleatorio el
+modelo aprende "euribor bajo ⇒ sí" de filas de 2010 y lo aplica a otras filas de 2010 que
+cayeron en test — información que no existe cuando se puntúa a un prospecto real.
 
-Compared at a constant feature regime, because a ratio taken across different feature sets
-would be measuring two changes at once:
+La comparación se hace a régimen de variables constante, porque un cociente tomado entre
+conjuntos de features distintos estaría midiendo dos cambios a la vez:
 
-| feature regime | random split | temporal split | inflation |
+| régimen de variables | split aleatorio | split temporal | inflación |
 |---|---|---|---|
-| with macro features | 4.38× (ROC 0.809) | 1.85× (ROC 0.660) | **2.36×** |
-| without macro features | 3.98× (ROC 0.784) | 2.18× (ROC 0.670) | **1.82×** |
+| con variables macro | 4.38× (ROC 0.809) | 1.85× (ROC 0.660) | **2.36×** |
+| sin variables macro | 3.98× (ROC 0.784) | 2.18× (ROC 0.670) | **1.82×** |
 
-Best validation lift over prevalence per cell. Both protocols are in the repo, logged as
-separate runs with a `split_strategy` tag, so the gap is auditable rather than asserted.
+Mejor lift de validación sobre la prevalencia por celda. Ambos protocolos están en el repo,
+registrados como runs separados con el tag `split_strategy`, así que la diferencia se puede
+auditar en lugar de tener que creerme.
 
-**2. The macro indicators help when interpolating and hurt when extrapolating.**
+**2. Las variables macro ayudan cuando se interpola y perjudican cuando hay que extrapolar.**
 
-Pre-registered as hypothesis P1 in [`DECISIONS.md`](DECISIONS.md) and committed before the
-ablation ran. Removing the five macro columns changes validation lift by:
+Pre-registrado como hipótesis P1 en [`DECISIONS.md`](DECISIONS.md), en un commit anterior al
+de la ablación. Quitar las cinco columnas macro cambia el lift de validación así:
 
-| model family | temporal split | random split |
+| familia de modelo | split temporal | split aleatorio |
 |---|---|---|
 | boosting (`hgb_lr0.03_deep`) | **+68%** (1.14× → 1.91×) | −10% (4.36× → 3.94×) |
 | bagging (`rf_depth20`) | **+41%** (1.50× → 2.12×) | −9% (4.31× → 3.93×) |
-| linear (`logreg_balanced_C1`) | +4% (1.85× → 1.93×) | −8% (4.12× → 3.81×) |
+| lineal (`logreg_balanced_C1`) | +4% (1.85× → 1.93×) | −8% (4.12× → 3.81×) |
 
-Same columns, same seed, opposite sign. The gain is ordered by model flexibility, which is
-what makes the extrapolation mechanism credible instead of coincidental.
+Mismas columnas, misma semilla, signo opuesto. La ganancia está ordenada por flexibilidad del
+modelo, y eso es lo que hace creíble el mecanismo de extrapolación en vez de que parezca
+coincidencia.
 
-**3. The model does not transfer to the deployment period, and that is the real result.**
+**3. El modelo no transfiere al período de despliegue, y ese es el resultado de verdad.**
 
-The selected candidate scores **2.18× on validation and 1.22× on held-out test**. The test
-window is 2010, where the positive rate is 39.5% against 5.8% in training — a different
-campaign regime, not merely a harder sample. At a 10% call budget the model captures 12.3%
-of subscribers against 10% for calling at random.
+El candidato seleccionado obtiene **2.18× en validación y 1.22× en el test reservado**. La
+ventana de test es 2010, donde la tasa de positivos es 39.5% contra 5.8% en entrenamiento: un
+régimen de campaña distinto, no simplemente una muestra más difícil. Con un presupuesto de
+llamadas del 10%, el modelo captura 12.3% de los suscriptores contra 10% si se llama al azar.
 
-This is reported as the headline rather than buried, because the alternative framing
-("ROC-AUC 0.80") is available in this very repo under the random split and would be wrong.
+Esto va como titular en lugar de ir enterrado, porque el encuadre alternativo ("ROC-AUC 0.80")
+está disponible en este mismo repo bajo el split aleatorio y sería incorrecto.
 
 ---
 
-## Problem and metric
+## Problema y métrica
 
-Binary classification, target `y` (term deposit subscribed), **11.7% positive** after
-deduplication.
+Clasificación binaria, objetivo `y` (contrató el depósito a plazo), **11.7% de positivos**
+después de deduplicar.
 
-**Primary metric: average precision (PR-AUC), reported as lift over prevalence.**
+**Métrica principal: average precision (PR-AUC), reportada como lift sobre la prevalencia.**
 
-- Accuracy is disqualified: predicting "no" always scores 88.3%.
-- The business decision is a ranking one — a fixed number of agent-hours, who gets called
-  — so a threshold-free precision-recall summary is the right scalar.
-- Prevalence differs ~7× between the temporal train (5.8%) and test (39.5%) splits, and
-  PR-AUC is bounded below by prevalence. Raw AP would make the *harder* split look easier
-  (test AP 0.482 > validation AP 0.244 while the model is genuinely worse). Every
-  cross-split comparison uses `AP / prevalence`.
-- ROC-AUC is logged alongside because it is prevalence-invariant; `recall_at_10pct` is the
-  operational number; Brier score is logged because `class_weight="balanced"` models are
-  expected to be badly calibrated and that should be visible, not hidden.
+- La exactitud queda descartada: predecir siempre "no" da 88.3%.
+- La decisión de negocio es de ordenamiento — hay una cantidad fija de horas-agente y hay que
+  decidir a quién se llama — así que el escalar correcto es un resumen precision-recall que no
+  dependa de un umbral.
+- La prevalencia difiere ~7× entre el train temporal (5.8%) y el test (39.5%), y la PR-AUC
+  está acotada por abajo por la prevalencia. El AP crudo haría parecer *más fácil* el split
+  más difícil (AP de test 0.482 > AP de validación 0.244 mientras el modelo es genuinamente
+  peor). Toda comparación entre splits usa `AP / prevalencia`.
+- El ROC-AUC se registra en paralelo porque es invariante a la prevalencia; `recall_at_10pct`
+  es el número operativo; el Brier score se registra porque los modelos con
+  `class_weight="balanced"` deberían estar mal calibrados y eso tiene que verse, no esconderse.
 
-## Data
+## Datos
 
 | | |
 |---|---|
-| Source | [UCI ML Repository, Bank Marketing](https://archive.ics.uci.edu/dataset/222/bank+marketing) (`bank-additional-full.csv`) |
-| Citation | Moro, S., Rita, P., & Cortez, P. (2014). *Bank Marketing* [Dataset]. DOI [10.24432/C5K306](https://doi.org/10.24432/C5K306) |
-| Licence | CC BY 4.0 — redistribution permitted with attribution |
+| Fuente | [UCI ML Repository, Bank Marketing](https://archive.ics.uci.edu/dataset/222/bank+marketing) (`bank-additional-full.csv`) |
+| Cita | Moro, S., Rita, P., & Cortez, P. (2014). *Bank Marketing* [Dataset]. DOI [10.24432/C5K306](https://doi.org/10.24432/C5K306) |
+| Licencia | CC BY 4.0 — redistribución permitida con atribución |
 | SHA-256 | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
-| Raw rows | 41,188 → **39,404** after deduplication (1,784 dropped) |
-| Target | 11.67% positive |
-| Splits | 70/15/15 → 27,582 / 5,911 / 5,911 |
+| Filas crudas | 41.188 → **39.404** tras deduplicar (1.784 eliminadas) |
+| Objetivo | 11.67% positivos |
+| Particiones | 70/15/15 → 27.582 / 5.911 / 5.911 |
 
-The hash is verified by `make data`, logged as a tag on every run, and written into
-`artifacts/serving_schema.json`. The dataset is gitignored; `make data` reconstructs it.
+El hash se verifica en `make data`, se registra como tag en cada run y queda escrito en
+`artifacts/serving_schema.json`. El dataset está en el gitignore; `make data` lo reconstruye.
 
-### Quality issues and what was done about each
+### Problemas de calidad y qué se hizo con cada uno
 
-| Issue | Finding | Treatment |
+| Problema | Hallazgo | Tratamiento |
 |---|---|---|
-| Target leakage | `duration` is only known *after* the call ends | Dropped in `clean()`, before any split |
-| Duplicates | 1,784 exact duplicates once `duration` is removed (only 12 with it present) | Deduplicated after the drop, before the split |
-| Missing values | Encoded as the string `unknown`: `default` 20.9%, `education` 4.2%, `housing`/`loan` 2.4%, `job` 0.8%, `marital` 0.2% | → NaN, imputed **inside** the pipeline with `add_indicator=True` |
-| Sentinel value | `pdays = 999` means "never contacted" (96.3% of rows) | Split into `was_contacted_before` (binary) + `pdays_since_contact` (NaN, imputed) |
-| Irreducible noise | 237 feature-key groups carry discordant targets | Documented as a precision ceiling, not removed |
-| Temporal drift | Positive rate 2.77% → 45.93% from first to last decile | Drove the split strategy (see below) |
+| Fuga del objetivo | `duration` solo se conoce *después* de terminar la llamada | Eliminada en `clean()`, antes de cualquier split |
+| Duplicados | 1.784 duplicados exactos una vez quitada `duration` (solo 12 con ella presente) | Deduplicación después de eliminarla, antes del split |
+| Faltantes | Codificados como el string `unknown`: `default` 20.9%, `education` 4.2%, `housing`/`loan` 2.4%, `job` 0.8%, `marital` 0.2% | → NaN, imputados **dentro** del pipeline con `add_indicator=True` |
+| Valor centinela | `pdays = 999` significa "nunca contactado" (96.3% de las filas) | Separado en `was_contacted_before` (binaria) + `pdays_since_contact` (NaN, imputada) |
+| Ruido irreducible | 237 grupos con las mismas features y objetivo discordante | Documentado como techo de precisión, no eliminado |
+| Drift temporal | Tasa de positivos 2.77% → 45.93% del primer al último decil | Determinó la estrategia de split (ver abajo) |
 
-### Splitting and leakage prevention
+### Particionado y prevención de fuga
 
-- **Temporal 70/15/15 by position is the primary protocol.** Cut points fixed before any
-  model was trained. The drift inspection that motivated them used only the target and the
-  calendar, never a model metric.
-- **No transformation learns anything outside training.** Imputation, one-hot encoding and
-  scaling all live inside the `sklearn.Pipeline`, so `fit` only ever sees the training
-  split. `test_preprocessor_statistics_depend_only_on_fit_data` perturbs validation and
-  asserts the learned medians do not move — it would fail if any statistic were computed
-  over the full frame.
-- **Near-duplicate leakage is bounded, not assumed**: 0.02% of validation rows and 0.00% of
-  test rows share a feature key with training, asserted in the test suite.
-- **Unseen category levels at scoring time** are handled by
-  `OneHotEncoder(handle_unknown="infrequent_if_exist")` and covered by a test.
+- **El protocolo principal es temporal 70/15/15 por posición.** Los puntos de corte se fijaron
+  antes de entrenar ningún modelo. La inspección de drift que los motivó usó únicamente el
+  objetivo y el calendario, nunca una métrica de modelo.
+- **Ninguna transformación aprende nada fuera de entrenamiento.** Imputación, one-hot encoding
+  y escalamiento viven dentro del `sklearn.Pipeline`, así que `fit` solo ve la partición de
+  entrenamiento. El test `test_preprocessor_statistics_depend_only_on_fit_data` perturba
+  validación y verifica que las medianas aprendidas no se muevan — fallaría si algún
+  estadístico se calculara sobre el dataframe completo.
+- **La fuga por casi-duplicados está acotada, no asumida**: 0.02% de las filas de validación y
+  0.00% de las de test comparten clave de features con entrenamiento, verificado en los tests.
+- **Categorías no vistas al momento de puntuar** se manejan con
+  `OneHotEncoder(handle_unknown="infrequent_if_exist")` y hay un test que lo cubre.
 
 ## Pipeline
 
 ```
 ColumnTransformer
-├── numeric     SimpleImputer(median, add_indicator) → StandardScaler (linear models only)
-├── categorical SimpleImputer(most_frequent, add_indicator) → OneHotEncoder(min_frequency=20,
-│                                                             handle_unknown=infrequent_if_exist)
-└── binary      passthrough
+├── numéricas    SimpleImputer(median, add_indicator) → StandardScaler (solo modelos lineales)
+├── categóricas  SimpleImputer(most_frequent, add_indicator) → OneHotEncoder(min_frequency=20,
+│                                                              handle_unknown=infrequent_if_exist)
+└── binarias     passthrough
                                       ↓
-                     estimator (7 configurations, 4 families)
+                     estimador (7 configuraciones, 4 familias)
 ```
 
-64–70 features out depending on the regime. Three algorithm families beyond the trivial
-baseline: linear (`LogisticRegression` ×2), bagging (`RandomForest` ×2), boosting
-(`HistGradientBoosting` ×2), plus `DummyClassifier` — because a model that cannot beat the
-prior is noise and that should be in the table, not assumed away.
+Salen 64–70 features según el régimen. Tres familias de algoritmos además del baseline
+trivial: lineal (`LogisticRegression` ×2), bagging (`RandomForest` ×2), boosting
+(`HistGradientBoosting` ×2), más `DummyClassifier` — porque un modelo que no le gana al prior
+es ruido y eso debe estar en la tabla, no darse por supuesto.
 
-## MLflow tracking
+## Tracking con MLflow
 
-Backend configurable via `MLFLOW_TRACKING_URI` (course convention), defaulting to
-`sqlite:///mlruns.db` so the repo runs with no server up. Artifacts in `mlartifacts/`.
+Backend configurable por `MLFLOW_TRACKING_URI` (convención del curso), con
+`sqlite:///mlruns.db` por defecto para que el repo corra sin levantar un servidor. Los
+artefactos van a `mlartifacts/`.
 
-**32 runs**: 28 candidates (7 configurations × 2 split strategies × 2 feature regimes)
-grouped under **4 parent sweep runs**, one per cell of the 2×2 design, so the experiment is
-navigable in the UI instead of being 28 flat rows.
+**32 runs**: 28 candidatos (7 configuraciones × 2 estrategias de split × 2 regímenes de
+variables) agrupados bajo **4 runs padre**, uno por celda del diseño 2×2, para que el
+experimento se pueda navegar en la UI en lugar de ser 28 filas planas.
 
-Logged per candidate run: run name, every estimator hyperparameter, seed, dataset SHA-256,
-split strategy, feature regime, validation **and** training metrics (10 each),
-`fit_seconds`, `predict_seconds`, `predict_ms_per_1k_rows`, `overfit_gap_ap`,
-`n_features_out`, 15 custom tags (including `session_id` and `purpose` for one-query
-filtering), four evaluation artifacts (PR curve, ROC curve, confusion matrix,
-classification report), `schema.json`, the dataset metadata JSON, **native dataset
-tracking** via `mlflow.log_input` for both the training and validation frames, and the
-fitted pipeline with **model signature** and **input example**.
+Registrado por cada run candidato: nombre, todos los hiperparámetros del estimador, semilla,
+SHA-256 del dataset, estrategia de split, régimen de variables, métricas de validación **y**
+de entrenamiento (10 cada una), `fit_seconds`, `predict_seconds`, `predict_ms_per_1k_rows`,
+`overfit_gap_ap`, `n_features_out`, 15 tags propios (incluidos `session_id` y `purpose` para
+filtrar con una sola consulta), cuatro artefactos de evaluación (curva PR, curva ROC, matriz
+de confusión, reporte de clasificación), `schema.json`, el JSON de metadatos del dataset,
+**tracking nativo de dataset** vía `mlflow.log_input` para los dataframes de entrenamiento y
+validación, y el pipeline entrenado con **firma del modelo** y **ejemplo de entrada**.
 
-Verified via the API on the selected run: **35 metrics, 26 parameters, 15 custom tags**, a
-signature with 15 input columns and a `(-1, 2)` float64 output, a stored input example, two
-logged dataset inputs, and the artifact roots `dataset`, `evaluation`, `final_evaluation`,
-`schema.json`.
+Verificado por API sobre el run seleccionado: **35 métricas, 26 parámetros, 15 tags propios**,
+una firma con 15 columnas de entrada y salida float64 `(-1, 2)`, un ejemplo de entrada
+guardado, dos datasets registrados, y las raíces de artefactos `dataset`, `evaluation`,
+`final_evaluation`, `schema.json`.
 
-Filtering a whole sweep, following the course's query convention:
+Filtrar un barrido completo, siguiendo la convención de consulta del curso:
 
 ```python
 mlflow.search_runs(
@@ -165,44 +169,44 @@ mlflow.search_runs(
 )
 ```
 
-### Accessing the tracking data without running anything
+### Acceder al tracking sin ejecutar nada
 
-`mlflow_tracking.db` (2.1 MB) is **committed**: all 63 runs across both experiments, 1078
-metrics and 748 parameters, with artifact paths rewritten repository-relative so it opens
-from a fresh clone.
+`mlflow_tracking.db` (2.1 MB) está **versionado en el repo**: los 63 runs de ambos
+experimentos, 1078 métricas y 748 parámetros, con las rutas de artefactos reescritas como
+relativas al repositorio para que abra desde un clone limpio.
 
 ```bash
 make ui-committed   # mlflow ui --backend-store-uri sqlite:///mlflow_tracking.db
 ```
 
-Metrics, parameters, tags, the run hierarchy and the dataset inputs are all browsable
-immediately. The binary artifacts (fitted pipelines and per-run figures) are **not**
-committed — they total 1.5 GB — so artifact links in that view will be empty. The figures
-that the report actually relies on are committed separately under
-`artifacts/final_evaluation/`, and `make train && make seeds` regenerates everything else.
+Métricas, parámetros, tags, la jerarquía de runs y los datasets registrados se pueden navegar
+de inmediato. Los artefactos binarios (pipelines entrenados y figuras por run) **no** están
+versionados — suman 1.5 GB — así que en esa vista los enlaces a artefactos saldrán vacíos. Las
+figuras en las que realmente se apoya el informe sí están versionadas, en
+`artifacts/final_evaluation/`, y `make train && make seeds` regenera todo lo demás.
 
 ```bash
-make ui       # the live local database, after running make train
-make bundle   # regenerate the portable mlflow_tracking.db
+make ui       # la base local viva, después de correr make train
+make bundle   # regenerar el mlflow_tracking.db portable
 ```
 
-UI evidence in [`reports/`](reports/):
+Evidencia de la UI en [`reports/`](reports/):
 
 | | |
 |---|---|
-| `mlflow_ui_runs.png` | "32 matching runs", the four parent sweeps collapsed over their candidates |
-| `mlflow_run_selected.png` | the selected run: 35 metrics, 26 params, `Parent run: sweep__temporal__nomacro`, the logged dataset `bank-marketing-train-temporal-nomacro (74adfc578bf77a7f)`, all tags, and `bank-marketing-propensity v1` |
+| `mlflow_ui_runs.png` | "32 matching runs", los cuatro sweeps padre colapsados sobre sus candidatos |
+| `mlflow_run_selected.png` | el run seleccionado: 35 métricas, 26 params, `Parent run: sweep__temporal__nomacro`, el dataset registrado `bank-marketing-train-temporal-nomacro (74adfc578bf77a7f)`, todos los tags y `bank-marketing-propensity v1` |
 
-![MLflow run table](reports/mlflow_ui_runs.png)
-![Selected run](reports/mlflow_run_selected.png)
+![Tabla de runs en MLflow](reports/mlflow_ui_runs.png)
+![Run seleccionado](reports/mlflow_run_selected.png)
 
-## Comparison and selection
+## Comparación y selección
 
-Full table: [`artifacts/comparison_all_runs.csv`](artifacts/comparison_all_runs.csv).
-Selection pool fixed in advance: `split=temporal, regime=nomacro`, excluding the baseline,
-ranked by validation AP lift. **Test was not consulted.**
+Tabla completa: [`artifacts/comparison_all_runs.csv`](artifacts/comparison_all_runs.csv).
+El conjunto de candidatos se fijó de antemano: `split=temporal, regime=nomacro`, excluyendo el
+baseline, ordenado por lift de AP en validación. **No se consultó test.**
 
-| run | lift | ROC-AUC | recall@10% | overfit gap | fit (s) |
+| run | lift | ROC-AUC | recall@10% | brecha de overfit | fit (s) |
 |---|---|---|---|---|---|
 | **`rf_depth10__temporal__nomacro`** | **2.183** | 0.670 | 0.284 | −0.028 | 1.5 |
 | `rf_depth20__temporal__nomacro` | 2.116 | 0.666 | 0.260 | **+0.288** | 1.7 |
@@ -212,29 +216,31 @@ ranked by validation AP lift. **Test was not consulted.**
 | `hgb_lr0.03_deep__temporal__nomacro` | 1.915 | 0.641 | 0.261 | +0.054 | 2.8 |
 | `dummy_prior__temporal__nomacro` | 1.000 | 0.500 | 0.086 | — | 0.3 |
 
-**Justification for `rf_depth10`:**
+**Justificación de `rf_depth10`:**
 
-- *Performance* — highest lift and highest recall@10% (0.284), the operational metric.
-  **Replicated over 5 seeds** (see below): 2.1845 ± 0.0160 against `rf_depth20`'s
-  2.0985 ± 0.0128. The per-seed ranges do not overlap — `rf_depth10`'s worst seed beats
-  `rf_depth20`'s best — so the ordering is a real effect, not a single-seed accident.
-- *Complexity* — `rf_depth20` carries a **+0.2845 ± 0.0025** train-validation gap against
-  `rf_depth10`'s **−0.0279 ± 0.0016**. It is memorising the training period, and under
-  confirmed drift that is the failure mode to avoid. The gap's tiny standard deviation
-  says this is structural to the configuration, not a seed artifact.
-- *Cost* — 1.5 s to fit, ~0.05 s to score 5,911 rows. The deep boosting model costs 2× the
-  fit time to score *worse*. The logistic models are 4× cheaper and within 12%, so if
-  interpretability were a hard requirement the honest answer is that `logreg_balanced_C0.05`
-  is a defensible choice too; it was not selected only because the declared rule was
-  maximum lift.
+- *Desempeño* — el lift más alto y el mejor recall@10% (0.284), que es la métrica operativa.
+  **Replicado sobre 5 semillas** (ver abajo): 2.1845 ± 0.0160 contra 2.0985 ± 0.0128 de
+  `rf_depth20`. Los rangos por semilla no se solapan — la peor semilla de `rf_depth10` le gana
+  a la mejor de `rf_depth20` — así que el orden es un efecto real, no un accidente de semilla.
+- *Complejidad* — `rf_depth20` carga una brecha train-validación de **+0.2845 ± 0.0025** contra
+  **−0.0279 ± 0.0016** de `rf_depth10`. Está memorizando el período de entrenamiento, y con
+  drift confirmado ese es justo el modo de falla que hay que evitar. La desviación estándar
+  minúscula de esa brecha dice que es estructural de la configuración, no un artefacto de
+  semilla.
+- *Costo* — 1.5 s de entrenamiento, ~0.05 s para puntuar 5.911 filas. El boosting profundo
+  cuesta el doble de tiempo de ajuste para puntuar *peor*. Los modelos logísticos son 4× más
+  baratos y quedan a menos de 12%, así que si la interpretabilidad fuera un requisito duro, la
+  respuesta honesta es que `logreg_balanced_C0.05` también sería defendible; no se eligió
+  únicamente porque la regla declarada era maximizar el lift.
 
-### Seed replication (pre-registered as P2, hypothesis refuted)
+### Replicación por semilla (pre-registrada como P2, hipótesis refutada)
 
-6 configurations × seeds 42–46, same split, same features. Logged to a separate experiment
-so replicates cannot contaminate the comparison table above. Full table and reasoning in
-[`DECISIONS.md`](DECISIONS.md); raw data in `artifacts/seed_sweep_summary.csv`.
+6 configuraciones × semillas 42–46, mismo split, mismas variables. Registrado en un
+experimento aparte para que las réplicas no contaminen la tabla comparativa de arriba. Tabla
+completa y razonamiento en [`DECISIONS.md`](DECISIONS.md); datos crudos en
+`artifacts/seed_sweep_summary.csv`.
 
-| configuration | lift mean ± std | range |
+| configuración | lift media ± desv | rango |
 |---|---|---|
 | `rf_depth10` | **2.1845 ± 0.0160** | 2.1708 – 2.2105 |
 | `rf_depth20` | 2.0985 ± 0.0128 | 2.0855 – 2.1158 |
@@ -243,42 +249,45 @@ so replicates cannot contaminate the comparison table above. Full table and reas
 | `logreg_balanced_C0.05` | 1.9557 ± 0.0000 | — |
 | `logreg_balanced_C1` | 1.9339 ± 0.0000 | — |
 
-The pre-registered hypothesis was that the top-2 ranges would overlap. **They do not**: the
-means are 5.93 pooled standard deviations apart. An earlier version of this README asserted
-the ordering was "within plausible seed noise"; that was never measured and it was wrong.
+La hipótesis pre-registrada era que los rangos de los dos primeros se solaparían. **No se
+solapan**: las medias están a 5.93 desviaciones estándar combinadas. Una versión anterior de
+este README afirmaba que el orden estaba "dentro del ruido plausible de semilla"; eso nunca se
+midió y era falso.
 
-Two things the sweep exposes that a single run hides: the logistic models have *exactly*
-zero variance (`lbfgs` on a fixed design matrix is deterministic, `random_state` is never
-used), and boosting is 3–4× noisier than the forests because `early_stopping` carves its
-internal validation slice by seed. No single boosting run should be read as a precise number.
+Dos cosas que el barrido expone y que un solo run esconde: los modelos logísticos tienen
+varianza *exactamente* cero (`lbfgs` sobre una matriz de diseño fija es determinista,
+`random_state` nunca se usa), y el boosting es 3–4× más ruidoso que los bosques porque
+`early_stopping` recorta su partición interna de validación según la semilla. Ningún run
+individual de boosting debería leerse como un número preciso.
 
-Scope: the temporal split is deterministic, so this measures **training variance only**.
-Sampling variance of the data would need a rolling-origin or bootstrap scheme.
+Alcance: el split temporal es determinista, así que esto mide **solo varianza de
+entrenamiento**. La varianza de muestreo de los datos exigiría un esquema de origen móvil o
+bootstrap.
 
-### Held-out test (scored once, model not refitted)
+### Test reservado (evaluado una sola vez, sin reentrenar)
 
-| metric | validation | **test** |
+| métrica | validación | **test** |
 |---|---|---|
-| prevalence | 0.112 | 0.395 |
-| AP lift over prevalence | 2.183 | **1.220** |
+| prevalencia | 0.112 | 0.395 |
+| lift de AP sobre prevalencia | 2.183 | **1.220** |
 | ROC-AUC | 0.670 | **0.613** |
-| recall @ 10% budget | 0.284 | **0.123** |
+| recall con presupuesto 10% | 0.284 | **0.123** |
 | F1 @ 0.5 | — | 0.553 |
 | Brier | — | 0.250 |
 
-Confusion matrix at threshold 0.5: 1,761 TN / 1,816 FP / 748 FN / 1,586 TP. The model
-predicts "yes" for 58% of the test set because it was fitted where the base rate was 5.8%
-and scored where it is 39.5%. The threshold is not transferable across regimes; the
-ranking is what survives, and it survives weakly.
+Matriz de confusión en umbral 0.5: 1.761 TN / 1.816 FP / 748 FN / 1.586 TP. El modelo predice
+"sí" para el 58% del conjunto de test porque se ajustó donde la tasa base era 5.8% y se evaluó
+donde es 39.5%. El umbral no es transferible entre regímenes; lo que sobrevive es el
+ordenamiento, y sobrevive débilmente.
 
-## Retrieval and inference
+## Recuperación e inferencia
 
 ```bash
 make predict
 ```
 
-Loads `models:/bank-marketing-propensity@champion` from the registry and scores records
-with no access to the training code:
+Carga `models:/bank-marketing-propensity@champion` desde el registry y puntúa registros sin
+tener acceso al código de entrenamiento:
 
 ```
 loading models:/bank-marketing-propensity@champion
@@ -287,99 +296,105 @@ loading models:/bank-marketing-propensity@champion
   test lift  : 1.220x
 scored 5 records without retraining:
     score decision
-0  0.4774     skip
-2  0.5063     call
+0  0.4630     skip
+4  0.5205     call
 ```
 
-`artifacts/serving_schema.json` is the contract for the week-2 FastAPI service: model URI,
-source run, dataset hash, feature lists by type, dtypes, categorical levels, and the
-validation/test metrics the service should report. `src/predict.py` validates incoming
-records against it and **raises on a missing column** rather than letting it become a
-silently imputed median.
+`artifacts/serving_schema.json` es el contrato para el servicio FastAPI de la semana 2: URI del
+modelo, run de origen, hash del dataset, listas de features por tipo, dtypes, niveles
+categóricos y las métricas de validación/test que el servicio debería reportar. `src/predict.py`
+valida los registros entrantes contra ese esquema y **lanza error si falta una columna**, en
+lugar de dejar que se convierta en una mediana imputada en silencio.
 
-## Relation to the course notebooks (04 / 05)
+## Relación con los notebooks del curso (04 / 05)
 
-Conventions from the lab notebooks adopted here: `MLFLOW_TRACKING_URI` from the
-environment, `session_id` + `purpose` tags, nested runs under a parent sweep,
-`mlflow.log_input` with `mlflow.data.from_pandas`, `log_dict` for `schema.json`,
-`serialization_format="cloudpickle"`, and an `exports/` folder with the joblib pipeline,
-`model_metadata.json`, `input_example.json` and `experiment_comparison.csv`.
+Convenciones de los notebooks de laboratorio adoptadas aquí: `MLFLOW_TRACKING_URI` desde el
+entorno, tags `session_id` + `purpose`, runs anidados bajo un sweep padre, `mlflow.log_input`
+con `mlflow.data.from_pandas`, `log_dict` para `schema.json`,
+`serialization_format="cloudpickle"`, y una carpeta `exports/` con el pipeline en joblib,
+`model_metadata.json`, `input_example.json` y `experiment_comparison.csv`.
 
-`cloudpickle` is used for the same reason notebook 05 gives — it avoids skops' trusted-type
-lists differing across algorithms and versions. Notebook 04's skops route fails on this
-pipeline for a concrete reason worth noting: a `ColumnTransformer` with `add_indicator=True`
-requires `numpy.dtype` *and* `sklearn.tree._tree.Tree` for the forests, and the list grows
-with every estimator added. Both notebooks are right that these formats execute code on
-load, so only artifacts produced by this repo should be loaded.
+Se usa `cloudpickle` por la misma razón que da el notebook 05: evita las diferencias entre las
+listas de tipos confiables de `skops` según el algoritmo y la versión. Vale señalar por qué
+exactamente falla la ruta skops del notebook 04 en este pipeline: un `ColumnTransformer` con
+`add_indicator=True` requiere `numpy.dtype` *y* `sklearn.tree._tree.Tree` para los bosques, y
+la lista crece con cada estimador que se agrega. Ambos notebooks tienen razón en que estos
+formatos ejecutan código al deserializar, así que solo deberían cargarse artefactos producidos
+por este repo.
 
-Three deliberate departures, with reasons:
+Tres desviaciones deliberadas, con sus razones:
 
-| | Notebooks | Here | Why |
+| | Notebooks | Aquí | Por qué |
 |---|---|---|---|
-| Split | 60/20/20 stratified random | 70/15/15 temporal | The assignment allows a justified equivalent. On synthetic i.i.d. churn a random split is correct; on this dataset it leaks the calendar (measured: 1.8–2.4× inflation). |
-| Ranking metric | `val_f1` from `predict()` at threshold 0.5 | `val_ap_lift_over_prevalence` from `predict_proba` | F1 at a fixed threshold is workable at the notebooks' 21.2% prevalence (verified by re-running their generator at `SEED=42`), where 0.5 sits near a sensible operating point. Here prevalence is 11.7% overall, 5.8% in temporal training and 39.5% in test, so F1 would mostly measure where the threshold landed rather than ranking quality. `val_f1` is still logged on every run, so the notebooks' ordering is reproducible from these runs. |
-| Baseline | none | `DummyClassifier(strategy="prior")` in every sweep | Without it there is no way to tell 1.14× lift (`hgb_lr0.03_deep` temporal) from a working model. That run is barely above the prior and would have read as a legitimate result. |
+| Split | 60/20/20 aleatorio estratificado | 70/15/15 temporal | El enunciado permite una estrategia equivalente justificada. Sobre churn sintético i.i.d. el split aleatorio es correcto; sobre este dataset filtra el calendario (medido: 1.8–2.4× de inflación). |
+| Métrica de ordenamiento | `val_f1` desde `predict()` con umbral 0.5 | `val_ap_lift_over_prevalence` desde `predict_proba` | F1 con umbral fijo es razonable con la prevalencia de 21.2% de los notebooks (verificado re-ejecutando su generador con `SEED=42`), donde 0.5 cae cerca de un punto de operación sensato. Acá la prevalencia es 11.7% global, 5.8% en el train temporal y 39.5% en test, así que F1 mediría sobre todo dónde quedó el umbral y no la calidad del ordenamiento. `val_f1` igual se registra en cada run, así que el orden de los notebooks es reproducible desde estos runs. |
+| Baseline | ninguno | `DummyClassifier(strategy="prior")` en cada sweep | Sin él no hay forma de distinguir un lift de 1.14× (`hgb_lr0.03_deep` temporal) de un modelo que funciona. Ese run está apenas por encima del prior y se habría leído como un resultado legítimo. |
 
-## Reproducing
+## Reproducir
 
 ```bash
-make setup     # venv + pinned dependencies
-make data      # download from UCI, verify SHA-256
-make test      # 11 tests, including the leakage assertions
-make train     # 28 MLflow runs (~1 min)
-make seeds     # 5-seed replication of the selection pool
-make select    # comparison, selection, test evaluation, registry, exports/
-make predict   # load from registry, score without retraining
+make setup     # venv + dependencias fijadas
+make data      # descarga desde UCI, verifica el SHA-256
+make test      # 11 tests, incluidas las verificaciones de fuga
+make train     # 28 runs de MLflow (~1 min)
+make seeds     # replicación en 5 semillas del conjunto de candidatos
+make select    # comparación, selección, evaluación en test, registry, exports/
+make predict   # carga desde el registry y puntúa sin reentrenar
 ```
 
-To log against a shared tracking server instead of local sqlite:
+Para registrar contra un servidor de tracking compartido en lugar de sqlite local:
 
 ```bash
 export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
 ```
 
-Deterministic given `seed=42` and the pinned versions in `requirements.txt`. The sklearn
-pin matters: estimator defaults change between minor versions and the numbers above stop
-reproducing.
+Determinista dada `seed=42` y las versiones fijadas en `requirements.txt`. El pin de sklearn
+importa: los valores por defecto de los estimadores cambian entre versiones menores y los
+números de arriba dejan de reproducirse.
 
-## Limitations
+## Limitaciones
 
-- **Variance is measured for the selection pool only.** The 5-seed sweep covers the 6
-  candidates under `temporal`/`nomacro`. The other three cells of the 2×2 design are
-  single-seed, so the ablation deltas in finding 2 (+28% to +68%) carry no error bars.
-  They are far larger than the training variance measured here (0.013–0.060×), but that is
-  an argument by extrapolation, not a measurement.
-- **Training variance only.** The temporal split is deterministic, so the sweep says
-  nothing about how much the result would move on a different sample of customers. A
-  rolling-origin scheme over the campaign periods is the honest next step.
-- **No hyperparameter search.** Seven hand-chosen configurations covering four families.
-  A proper search would need nested validation to avoid selection bias, which was out of
-  scope here.
-- **The test split is a different regime, not a harder sample.** It measures transfer
-  across a structural break in the campaign. It is the right question for deployment and
-  the wrong one for comparing against published numbers on this dataset, which use random
-  splits.
-- **Scores are not calibrated.** `class_weight="balanced"` distorts probabilities by
-  design (Brier 0.250). Usable as a ranking, not as a probability of subscription.
-- **No cross-validation on the temporal split.** A rolling-origin scheme would give a
-  variance estimate across periods and is the obvious next step.
-- **Published comparisons omitted on purpose.** Literature numbers on this dataset come
-  from different splits and often include `duration`; putting them in a table beside these
-  would be a protocol mismatch.
+- **La varianza está medida solo para el conjunto de candidatos.** El barrido de 5 semillas
+  cubre los 6 candidatos bajo `temporal`/`nomacro`. Las otras tres celdas del diseño 2×2 son de
+  una sola semilla, así que los deltas de la ablación del hallazgo 2 (+28% a +68%) no llevan
+  barras de error. Son mucho mayores que la varianza de entrenamiento medida aquí
+  (0.013–0.060×), pero eso es un argumento por extrapolación, no una medición.
+- **Solo varianza de entrenamiento.** El split temporal es determinista, así que el barrido no
+  dice nada sobre cuánto se movería el resultado con una muestra distinta de clientes. Un
+  esquema de origen móvil sobre los períodos de campaña es el siguiente paso honesto.
+- **Sin búsqueda de hiperparámetros.** Siete configuraciones elegidas a mano cubriendo cuatro
+  familias. Una búsqueda en forma necesitaría validación anidada para evitar sesgo de
+  selección, y quedó fuera de alcance.
+- **El test es un régimen distinto, no una muestra más difícil.** Mide transferencia a través
+  de un quiebre estructural en la campaña. Es la pregunta correcta para despliegue y la
+  incorrecta para comparar contra números publicados sobre este dataset, que usan splits
+  aleatorios.
+- **Los scores no están calibrados.** `class_weight="balanced"` distorsiona las probabilidades
+  por diseño (Brier 0.250). Sirven como ordenamiento, no como probabilidad de contratación.
+- **Sin validación cruzada sobre el split temporal.** Un esquema de origen móvil daría una
+  estimación de varianza entre períodos y es el paso siguiente evidente.
+- **Comparaciones con la literatura omitidas a propósito.** Los números publicados sobre este
+  dataset vienen de splits distintos y muchas veces incluyen `duration`; ponerlos en una tabla
+  al lado de estos sería un desajuste de protocolo.
 
-## Repository layout
+## Estructura del repositorio
 
 ```
-src/data.py       loading, hashing, cleaning, feature regimes, splitting
-src/pipeline.py   ColumnTransformer + model zoo
-src/metrics.py    metrics and evaluation artifacts
-src/train.py      MLflow run loop (--split, --drop-macro)
-src/select.py     API comparison, selection, test evaluation, registry, schema export
-src/predict.py    registry retrieval + inference, no training
-src/seed_sweep.py seed replication of the selection pool
-tests/            11 tests, leakage assertions included
-DECISIONS.md      decision log + pre-registration P1 and its result
-artifacts/        comparison table, serving schema, evaluation figures
-exports/          portable hand-off: joblib pipeline, metadata, input example
-reports/          MLflow UI evidence
+src/data.py          carga, hashing, limpieza, regímenes de variables, particionado
+src/pipeline.py      ColumnTransformer + conjunto de modelos
+src/metrics.py       métricas y artefactos de evaluación
+src/train.py         bucle de runs de MLflow (--split, --drop-macro)
+src/select.py        comparación por API, selección, evaluación en test, registry, esquema
+src/predict.py       recuperación desde el registry + inferencia, sin entrenamiento
+src/seed_sweep.py    replicación por semilla del conjunto de candidatos
+src/export_tracking.py  exporta la base de tracking portable
+tests/               11 tests, incluidas las verificaciones de fuga
+DECISIONS.md         bitácora de decisiones + pre-registros P1/P2 y sus resultados
+artifacts/           tabla comparativa, esquema de serving, figuras de evaluación
+exports/             entrega portable: pipeline joblib, metadatos, ejemplo de entrada
+reports/             evidencia de la UI de MLflow
+mlflow_tracking.db   base de MLflow versionada (63 runs), abre sin entrenar
 ```
+
+> El código, los comentarios y los mensajes de commit están en inglés por convención de
+> repositorio; la documentación del taller está en español.
