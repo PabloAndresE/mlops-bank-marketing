@@ -176,3 +176,37 @@ score is worse still. The macro features were making a bad situation worse; they
 the cause of it.
 
 ---
+
+## PRE-REGISTRATION P2 — is the candidate ranking real or seed noise?
+
+*Committed before the sweep was run.*
+
+**Observation that motivates it.** Selection ranked `rf_depth10` (2.183×) above
+`rf_depth20` (2.116×) on a single seed. The difference is 0.067×, roughly 3% relative. The
+README already warns that differences below ~0.1× should not be read as real, but that
+threshold was asserted, never measured.
+
+**Hypothesis.** The top-2 ordering is not separable from training variance at 5 seeds.
+
+**Procedure.** Re-run the 6 non-baseline configurations under `temporal`/`nomacro` with
+seeds 42–46, same split, same features, nothing else changed. Logged to a separate
+experiment (`bank_marketing_taller1_seeds`) so the replicates cannot contaminate the main
+comparison table. Report mean, std, min and max of validation AP lift per configuration.
+
+Note on what this measures: the temporal split is deterministic (by position), so it does
+not move with the seed. This is **training variance only** and does not capture sampling
+variance of the data, which would require a rolling-origin or bootstrap scheme.
+
+**Decision criterion, fixed in advance.**
+
+- If the per-seed ranges of the top two configurations **overlap**, the ordering is not
+  established. The selection argument then rests entirely on the overfit gap, and the
+  README must say the lift ranking does not separate them.
+- If the ranges are **disjoint**, the ordering is real at this sample size and the
+  selection stands on the primary metric as originally declared.
+
+Either way the selected model does not change — it was chosen on a rule fixed before test
+was ever consulted, and re-selecting now would be exactly the post-hoc move this log exists
+to prevent. What changes is the *strength of the claim* the README is allowed to make.
+
+---
