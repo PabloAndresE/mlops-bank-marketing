@@ -1,0 +1,15 @@
+# Data
+data/
+mlruns.db
+mlruns/
+mlartifacts/
+artifacts/*/
+*.pkl
+*.joblib
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.DS_Store
