@@ -109,3 +109,21 @@ same cut points, no other change.
 Either outcome is reported. If refuted, the macro features are not the explanation and the
 collapse is attributed to genuine concept drift in the campaign itself.
 ---
+
+## D8 — Deduplicate AFTER dropping `duration` (correction)
+
+Found by a failing test, not by inspection. The original `clean()` deduplicated the full
+row *before* dropping `duration`, which found only **12** duplicates. Dropping `duration`
+first finds **1784**: those rows are identical in every feature and in the target, and
+differ only in call length — a column this model cannot see. They are one observation.
+
+Impact under the temporal split turned out to be small (0.02% of validation rows share a
+feature key with training, 0.00% of test, because `month` separates the periods), but the
+fix matters for the random split, where ~2k duplicate observations would be scattered
+across both sides at random. Bounded by `test_feature_collision_rate_is_negligible`.
+
+Note that 237 feature-key groups carry **discordant targets**. Those are not leakage: they
+are customers indistinguishable under the available features who answered differently, and
+they set a hard ceiling on achievable precision.
+
+---
