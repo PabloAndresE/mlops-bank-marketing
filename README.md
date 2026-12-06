@@ -6,6 +6,11 @@ candidato elegido usando solo validación, evaluado una única vez sobre un conj
 y recuperado desde el model registry para inferencia sin reentrenar.
 
 **Autor:** Pablo Andrés Encalada Andrade · MMIA 6024, USFQ
+**Repositorio:** https://github.com/PabloAndresE/mlops-bank-marketing
+
+> Si está leyendo esto desde un ZIP, el historial de commits no viene incluido. Los dos
+> pre-registros de este trabajo se apoyan en que la hipótesis quedó commiteada *antes* del
+> resultado, y eso solo se puede comprobar en el repositorio enlazado arriba.
 
 ---
 

@@ -4,6 +4,9 @@ Registro cronológico de las decisiones de diseño y de los experimentos pre-reg
 pre-registro se commitea **antes** del run que lo pone a prueba, así que el orden se puede
 verificar en `git log` en lugar de tener que afirmarlo aquí.
 
+Repositorio: https://github.com/PabloAndresE/mlops-bank-marketing — necesario para comprobar
+ese orden, que no sobrevive a una copia en ZIP.
+
 > **Nota sobre las cifras de este documento.** Las entradas D1 a D7 se escribieron antes de la
 > corrección D8 (deduplicar después de eliminar `duration`), que cambió el conteo de filas de
 > 41.188 a 39.404. Las prevalencias que citan esas entradas son las de antes de la corrección:
