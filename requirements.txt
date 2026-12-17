@@ -10,3 +10,11 @@ pyarrow==26.0.1
 pytest==9.2.0
 scikit-learn==1.9.1
 scipy==1.18.1
+
+# Data versioning (Taller 2). `make data` delegates to the DVC stage.
+dvc==3.67.1
+
+# starlette>=1.10 requires httpx2 (not httpx) for fastapi.testclient, so the API tests
+# cannot even be collected without it. Missing this made `make test` fail on a clean
+# clone while passing locally, where it had been installed by hand.
+httpx2==2.18.1
