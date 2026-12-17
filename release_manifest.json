@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at_utc": "2026-12-17T11:58:19+00:00",
+  "generated_at_utc": "2026-12-17T11:58:45+00:00",
   "model": {
     "registered_name": "bank-marketing-propensity",
     "version": 1,
@@ -13,10 +13,11 @@
   },
   "lineage": {
     "git": {
-      "commit": "d5e75c0e0e3a937adc36d90dcc799fa32c72204b",
-      "short": "d5e75c0",
+      "commit": "2ac96512b6e2641c17ac5e3e84bebc56dfcbe8ec",
+      "short": "2ac9651",
       "branch": "main",
-      "dirty": true
+      "dirty": false,
+      "dirty_paths": []
     },
     "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
     "dataset_source": "https://archive.ics.uci.edu/static/public/222/bank+marketing.zip",
