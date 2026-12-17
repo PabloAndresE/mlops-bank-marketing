@@ -6,7 +6,8 @@ TAG    := 1.0.0
 CONTAINER := bm-api
 
 .PHONY: all setup data train seeds select predict test ui ui-committed bundle clean \
-        contract release verify serve docker-build docker-run docker-verify docker-stop
+        contract release verify verify-recovered serve docker-build docker-run \
+        docker-verify docker-stop
 
 all: data train select predict
 
@@ -61,6 +62,11 @@ release:
 
 verify:
 	$(PY) -m src.release --verify
+
+# Recovers the model from the MLflow registry and verifies THAT copy, which is the check
+# the brief asks for: the local file proves nothing about what the published URI serves.
+verify-recovered:
+	$(PY) -m src.release --verify-recovered
 
 # --- service -----------------------------------------------------------------------
 serve:

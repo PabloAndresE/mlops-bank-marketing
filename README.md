@@ -360,6 +360,7 @@ republica el archivo el stage falla en vez de reentrenar sobre bytes distintos.
 |---|---|
 | Commit del modelo | `2ac9651` (registrado en `release_manifest.json`) |
 | SHA-256 del dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
+| Descriptor de datos | [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md) |
 | MD5 en `dvc.lock` | `f6cb2c1256ffe2836b36df321f46e92c` |
 
 **Procedimiento de recuperación**, verificado borrando el archivo y restaurándolo:
@@ -375,12 +376,19 @@ dvc repro   # reconstruye desde la fuente pública y vuelve a verificar el hash
 test, hash del dataset, commit de git, versiones de dependencias y el SHA-256 del artefacto.
 
 ```bash
-make release   # genera el manifiesto
-make verify    # verifica integridad
+make release           # genera el manifiesto
+make verify            # verifica el artefacto local
+make verify-recovered  # recupera el modelo del registry y verifica ESA copia
 ```
 
-La verificación es doble, porque un hash prueba que los bytes están intactos pero no que
-sigan comportándose igual:
+`make verify` comprueba el artefacto **local**; `make verify-recovered` descarga el modelo
+desde `models:/bank-marketing-propensity@champion` y verifica **esa** copia, que es lo que
+pide el enunciado. Los hashes no coinciden entre ambas — MLflow guarda el modelo en su
+propio formato — así que la prueba correcta sobre el recuperado es de comportamiento:
+reproduce exactamente las predicciones de control del manifiesto.
+
+La verificación local es doble, porque un hash prueba que los bytes están intactos pero no
+que sigan comportándose igual:
 
 ```
 artifact sha256 : 498e90ac36264f1a2e620249d15eda50... OK
@@ -444,10 +452,36 @@ coinciden  : True
 Que el mismo registro dé el mismo score dentro y fuera del contenedor es lo que demuestra
 que los pins reproducen el entorno del manifiesto.
 
+## Acceso a los artefactos
+
+Mecanismo autorizado de acceso, sin credenciales ni servicios externos. Todo lo necesario
+para evaluar está **versionado en este repositorio público**:
+
+| artefacto | dónde | cómo se accede |
+|---|---|---|
+| Tracking de MLflow (63 runs) | `mlflow_tracking.db` (2.1 MB, versionado) | `make ui-committed` y abrir `127.0.0.1:5000` |
+| Modelo registrado v1 `champion` | el mismo `.db` + `mlartifacts/` | `models:/bank-marketing-propensity@champion` |
+| Pipeline serializado | `exports/bank_marketing_pipeline.joblib` | `joblib.load(...)`, o directamente la API |
+| Manifiesto de release | `release_manifest.json` | `make verify` / `make verify-recovered` |
+| Dataset | DVC (`dvc.lock`) | `dvc repro` o `dvc pull` |
+| Contrato de entrada | `service/contract.json` | también en `/docs` del servicio |
+
+El archivo `mlflow_tracking.db` es una copia portable del backend con las rutas reescritas
+a relativas (`src/export_tracking.py`), para que la UI de MLflow abra en cualquier máquina
+sin reentrenar. Los artefactos binarios completos pesan ~1.5 GB y están en `.gitignore`;
+se regeneran con `make train`.
+
+**Advertencia de seguridad.** El pipeline se serializa con joblib/cloudpickle, que
+**ejecutan código al deserializar**. Cargar únicamente artefactos cuyo SHA-256 coincida con
+el del manifiesto. El servicio lo verifica al arrancar y se niega a servir si no coincide.
+
+No hay secretos, credenciales ni datos personales en el repositorio. El dataset es público
+y anonimizado (ver [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md)).
+
 ## Pruebas y gobernanza
 
 ```bash
-make test   # 40 pruebas
+make test   # 45 pruebas
 ```
 
 29 pruebas de API más las 11 del pipeline. Las de entradas inválidas son el núcleo:

@@ -19,7 +19,7 @@ está automatizada donde fue posible.
 |---|---|---|
 | Elección de dataset | Propuso UCI Bank Marketing por su fuga documentada y su desbalance | Se descargó, se calculó el hash y se confirmó el drift midiéndolo por decil |
 | Orden cronológico del archivo | Hipótesis de que las filas estaban ordenadas por fecha | Verificado con código: bloques contiguos de `month` y `nr.employed` decreciendo |
-| Pipeline y métricas | Escribió `src/` casi completo | 40 pruebas automatizadas, incluidas las que verifican los controles de fuga |
+| Pipeline y métricas | Escribió `src/` casi completo | 45 pruebas automatizadas, incluidas las que verifican los controles de fuga |
 | Hipótesis P1 y P2 | Formuló ambas y propuso el criterio | Pre-registradas en commits anteriores al resultado; **P2 resultó refutada y se reportó así** |
 | Cifras de la documentación | Redactó README, bitácora y ficha | Script que compara cada número del texto contra los artefactos generados |
 | Servicio y contenedor | Escribió FastAPI y Dockerfile | Imagen construida y ejecutada; inferencia verificada dentro del contenedor |
@@ -44,6 +44,14 @@ Se listan porque son la evidencia de que la verificación no fue decorativa.
    README literalmente.
 6. **Hook deprecado de FastAPI.** Usó `@app.on_event("startup")`, que no se dispara con
    `TestClient` y está deprecado. Migrado a `lifespan`.
+7. **Dependencias ausentes en un clone limpio.** `dvc` y `httpx2` estaban instalados a mano
+   en la máquina de desarrollo pero no en `requirements.txt`, así que las pruebas pasaban
+   localmente y fallaban para cualquier otra persona. Se detectó clonando el repositorio
+   publicado.
+8. **Verificó el artefacto equivocado.** `--verify` comprobaba la copia local en `exports/`,
+   lo que no demuestra nada sobre lo que sirve el registry. El enunciado pide verificar el
+   artefacto *recuperado*. Se añadió `--verify-recovered`, que lo descarga desde
+   `models:/...@champion` y comprueba que reproduce las predicciones de control.
 
 ## Qué NO se delegó
 
@@ -58,7 +66,8 @@ Se listan porque son la evidencia de que la verificación no fue decorativa.
 ## Reproducibilidad de la verificación
 
 ```bash
-make test                      # 40 pruebas
-python -m src.release --verify # integridad del artefacto y predicciones de control
-make docker-verify             # inferencia en contenedor
+make test              # 45 pruebas
+make verify            # integridad del artefacto local
+make verify-recovered  # integridad del artefacto recuperado del registry
+make docker-verify     # inferencia en contenedor
 ```

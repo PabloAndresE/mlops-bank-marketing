@@ -116,8 +116,9 @@ El modelo es aceptable si se cumplen todas:
 
 - **Reentrenamiento:** ante cualquier cambio de régimen de campaña. El decaimiento observado
   entre 2009 y 2010 sugiere que una ventana de un año ya es demasiado vieja.
-- **Verificación de integridad:** `python -m src.release --verify` compara el hash del
-  artefacto y reproduce predicciones de control.
+- **Verificación de integridad:** `make verify` compara el hash del artefacto local y
+  reproduce predicciones de control; `make verify-recovered` hace lo propio con la copia
+  descargada del Model Registry.
 - **Trazabilidad:** `release_manifest.json` fija versión, run, commit, hash del dataset y
   versiones de dependencias. `GET /health` expone lo mismo en caliente.
 

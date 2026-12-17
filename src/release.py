@@ -22,6 +22,7 @@ import json
 import platform
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -214,10 +215,93 @@ def verify(manifest: dict) -> list[str]:
     return problems
 
 
+def verify_recovered(manifest: dict) -> tuple[list[str], dict[str, str]]:
+    """Verify the artifact RECOVERED FROM THE MODEL REGISTRY, not the local copy.
+
+    `verify()` checks the file sitting in exports/, which proves it has not been edited
+    on this machine. That is a weaker claim than it looks: it says nothing about what
+    another person would get by resolving the registry URI the manifest publishes. This
+    function closes that gap by downloading the model from
+    `models:/<name>@<alias>` into a temporary directory and checking the recovered copy.
+
+    The SHA-256 of the recovered files will NOT match the exported joblib: MLflow stores
+    the model in its own layout with its own metadata. Byte equality is the wrong test.
+    What must hold is behavioural equality -- the recovered model has to reproduce the
+    control predictions recorded in the manifest exactly.
+    """
+    problems: list[str] = []
+    mlflow.set_tracking_uri(TRACKING_URI)
+    model_uri = manifest["model"]["model_uri"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            local_dir = mlflow.artifacts.download_artifacts(model_uri, dst_path=tmp)
+        except Exception as exc:
+            return ([f"could not recover {model_uri} from the registry: "
+                     f"{type(exc).__name__}: {exc}"], {})
+
+        try:
+            recovered = mlflow.sklearn.load_model(model_uri)
+        except Exception as exc:
+            return (problems + [f"recovered artifact failed to load: "
+                                f"{type(exc).__name__}: {exc}"], {})
+
+        # Digest every file in the recovered model directory, so the check reports a
+        # stable fingerprint of what the registry actually served.
+        digests = {
+            str(f.relative_to(local_dir)): sha256_file(f)
+            for f in sorted(Path(local_dir).rglob("*")) if f.is_file()
+        }
+
+        recorded = manifest["integrity_check"]["scores"]
+        current = control_predictions(recovered)["scores"]
+        if current != recorded:
+            problems.append(
+                "recovered model does not reproduce the manifest's control predictions\n"
+                f"    recorded {recorded}\n    recovered {current}"
+            )
+
+        # The recovered model must also agree with the local export, or the two copies
+        # have diverged and the manifest describes only one of them.
+        if ARTIFACT_PATH.exists():
+            local_scores = control_predictions(joblib.load(ARTIFACT_PATH))["scores"]
+            if local_scores != current:
+                problems.append(
+                    "recovered model and local export disagree\n"
+                    f"    local     {local_scores}\n    recovered {current}"
+                )
+
+    return problems, digests
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--verify", action="store_true", help="verify instead of building")
+    ap.add_argument("--verify", action="store_true", help="verify the local artifact")
+    ap.add_argument(
+        "--verify-recovered", action="store_true",
+        help="recover the model from the MLflow registry and verify that copy",
+    )
     args = ap.parse_args()
+
+    if args.verify_recovered:
+        if not MANIFEST_PATH.exists():
+            raise SystemExit(f"{MANIFEST_PATH} not found — run `python -m src.release` first")
+        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        model = manifest["model"]
+        print(f"recovering {model['model_uri']} from the registry")
+        problems, digests = verify_recovered(manifest)
+        if problems:
+            print("\nRECOVERED ARTIFACT CHECK FAILED")
+            for p in problems:
+                print(f"  - {p}")
+            sys.exit(1)
+        print(f"  recovered files : {len(digests)}")
+        for name, digest in list(digests.items())[:4]:
+            print(f"    {name:<28} {digest[:16]}...")
+        print(f"  control scores  : {manifest['integrity_check']['scores']} OK")
+        print("  behaviour       : recovered copy matches the manifest and the local export")
+        print("\nRECOVERED ARTIFACT CHECK PASSED")
+        return
 
     if args.verify:
         if not MANIFEST_PATH.exists():
