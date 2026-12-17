@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at_utc": "2026-12-17T18:52:39+00:00",
+  "generated_at_utc": "2026-12-17T19:14:48+00:00",
   "model": {
     "registered_name": "bank-marketing-propensity",
     "version": 1,
@@ -13,11 +13,27 @@
   },
   "lineage": {
     "git": {
-      "commit": "c3737e3e5049e13837bb73b25bfacf2459cba4b0",
-      "short": "c3737e3",
+      "commit": "5692910c02ee49814d659bcdb13fc4192f895461",
+      "short": "5692910",
       "branch": "main",
-      "dirty": false,
-      "dirty_paths": []
+      "dirty": true,
+      "dirty_paths": [
+        "gitignore",
+        "DATA_DESCRIPTOR.md",
+        "DECISIONS.md",
+        "Dockerfile",
+        "MODEL_CARD.md",
+        "README.md",
+        "USO_IA.md",
+        "mlflow_tracking.db",
+        "reports/EVIDENCIA_INFERENCIA.md",
+        "scripts/audit_taller2.py",
+        "service/app.py",
+        "src/export_tracking.py",
+        "src/release.py",
+        "artifacts/predictions.csv",
+        "registry/"
+      ]
     },
     "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
     "dataset_source": "https://archive.ics.uci.edu/static/public/222/bank+marketing.zip",
@@ -56,9 +72,9 @@
     }
   },
   "artifact": {
-    "path": "exports/bank_marketing_pipeline.joblib",
-    "sha256": "decd60ae72483307203fd12d36e2c7803d204889457efd2e40f7ea691fe57d9b",
-    "size_bytes": 62316507,
+    "path": "registry/champion/model.pkl",
+    "sha256": "fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9",
+    "size_bytes": 62275959,
     "format": "joblib (cloudpickle-compatible sklearn Pipeline)",
     "warning": "Deserialising executes code. Load only artifacts you produced."
   },

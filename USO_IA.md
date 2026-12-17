@@ -19,8 +19,9 @@ está automatizada donde fue posible.
 |---|---|---|
 | Elección de dataset | Propuso UCI Bank Marketing por su fuga documentada y su desbalance | Se descargó, se calculó el hash y se confirmó el drift midiéndolo por decil |
 | Orden cronológico del archivo | Hipótesis de que las filas estaban ordenadas por fecha | Verificado con código: bloques contiguos de `month` y `nr.employed` decreciendo |
-| Pipeline y métricas | Escribió `src/` casi completo | 45 pruebas automatizadas, incluidas las que verifican los controles de fuga |
+| Pipeline y métricas | Escribió `src/` casi completo | 53 pruebas automatizadas, incluidas las que verifican los controles de fuga |
 | Hipótesis P1 y P2 | Formuló ambas y propuso el criterio | Pre-registradas en commits anteriores al resultado; **P2 resultó refutada y se reportó así** |
+| Protocolo de evaluación | Defendió el corte temporal; el estudiante decidió usar el del curso | Se cambió la regla de selección y se midió la consecuencia: las cifras suben porque cambia el protocolo, no el modelo, y eso quedó escrito en D9 y en las limitaciones de la ficha |
 | Cifras de la documentación | Redactó README, bitácora y ficha | Script que compara cada número del texto contra los artefactos generados |
 | Servicio y contenedor | Escribió FastAPI y Dockerfile | Imagen construida y ejecutada; inferencia verificada dentro del contenedor |
 
@@ -48,7 +49,16 @@ Se listan porque son la evidencia de que la verificación no fue decorativa.
    en la máquina de desarrollo pero no en `requirements.txt`, así que las pruebas pasaban
    localmente y fallaban para cualquier otra persona. Se detectó clonando el repositorio
    publicado.
-8. **Verificó el artefacto equivocado.** `--verify` comprobaba la copia local en `exports/`,
+8. **Escribió una comparación cruzada de protocolos, otra vez.** Al documentar el cambio al
+   protocolo del curso, atribuyó al modelo nuevo las cifras del contraste temporal del modelo
+   *anterior* (1.22× / ROC 0.613). Verificado contra la tabla, el mismo modelo bajo corte
+   temporal da F1 0.0000 y ROC 0.5482 — peor de lo que había escrito. Corregido.
+9. **Corrompió la base de tracking versionada.** El fallback que había introducido para que
+   el registry resolviera en un clone se aplicaba también a la escritura, así que borrar
+   `mlruns.db` para reentrenar limpio hizo que el barrido escribiera *dentro* de
+   `mlflow_tracking.db`, mezclando runs nuevos con los commiteados. Se restauró desde git y
+   ahora lectura y escritura resuelven por separado.
+10. **Verificó el artefacto equivocado.** `--verify` comprobaba la copia local en `exports/`,
    lo que no demuestra nada sobre lo que sirve el registry. El enunciado pide verificar el
    artefacto *recuperado*. Se añadió `--verify-recovered`, que lo descarga desde
    `models:/...@champion` y comprueba que reproduce las predicciones de control.
@@ -66,7 +76,7 @@ Se listan porque son la evidencia de que la verificación no fue decorativa.
 ## Reproducibilidad de la verificación
 
 ```bash
-make test              # 45 pruebas
+make test              # 53 pruebas
 make verify            # integridad del artefacto local
 make verify-recovered  # integridad del artefacto recuperado del registry
 make docker-verify     # inferencia en contenedor

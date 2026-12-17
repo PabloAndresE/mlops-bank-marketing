@@ -1,6 +1,6 @@
 # Evidencia de inferencia — local y en contenedor
 
-Generado: 2026-12-17T18:36:08+00:00
+Generado: 2026-12-17T19:30:48+00:00
 
 - Imagen: `bank-marketing-api:1.0.0` (803MB)
 - Usuario del contenedor: `appuser` (no root)
@@ -15,10 +15,10 @@ Generado: 2026-12-17T18:36:08+00:00
   "model_name": "bank-marketing-propensity",
   "model_version": 1,
   "model_run_id": "074cc9be0eeb400ea9c7f6f486bd78c2",
-  "artifact_sha256": "decd60ae72483307203fd12d36e2c7803d204889457efd2e40f7ea691fe57d9b",
+  "artifact_sha256": "fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9",
   "integrity_verified": true,
   "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
-  "git_commit": "071bf2e",
+  "git_commit": "5692910",
   "detail": null
 }
 ```

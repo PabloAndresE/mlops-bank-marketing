@@ -10,7 +10,7 @@
 | **Tarea** | Clasificación binaria: probabilidad de que un cliente contactado contrate un depósito a plazo |
 | **Dataset** | UCI Bank Marketing, SHA-256 `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | **Licencia del dataset** | CC BY 4.0 (Moro, Rita & Cortez, 2014) |
-| **Artefacto** | `exports/bank_marketing_pipeline.joblib`, SHA-256 en `release_manifest.json` |
+| **Artefacto** | `registry/champion/model.pkl`, SHA-256 en `release_manifest.json` |
 | **Contacto** | Pablo Andrés Encalada Andrade — MMIA 6024, USFQ |
 
 ## Uso previsto
@@ -28,14 +28,15 @@ llamar primero, no cuánto vale cada cliente.
 - **No sirve para negar un producto, fijar precios ni evaluar riesgo crediticio.** Nunca se
   evaluó para eso y usa variables sensibles que lo harían indefendible.
 - **No sirve fuera del contexto de una campaña telefónica bancaria portuguesa 2008–2010.**
+- **No sirve para proyectar a un período futuro sin revalidar.** La evaluación usa un split
+  aleatorio, que supone estabilidad temporal; ver Limitaciones 1.
 - **No sirve para predecir un período futuro distinto al de entrenamiento.** Ver la primera
   limitación: está medido y el desempeño cae a menos de la mitad.
 
 ## Desempeño
 
-Métrica de selección: **F1 en validación** al umbral 0.5, siguiendo el protocolo del curso.
-Se reporta junto a la *average precision* como lift sobre la prevalencia, porque F1 depende
-del umbral elegido y de la prevalencia del conjunto.
+Seleccionado bajo el protocolo del curso: split aleatorio estratificado 60/20/20, todas las
+variables salvo la fuga `duration`, ranking por **F1 en validación**.
 
 | métrica | validación | **test reservado** |
 |---|---|---|
@@ -44,36 +45,54 @@ del umbral elegido y de la prevalencia del conjunto.
 | precisión | 0.4361 | 0.4425 |
 | recall | 0.5935 | 0.6159 |
 | ROC-AUC | 0.7922 | 0.8047 |
-| AP como lift sobre prevalencia | 4.1655 | 4.1495 |
+| lift de AP sobre prevalencia | 4.1655 | 4.1495 |
 | recall con presupuesto 10% | 0.4598 | 0.4603 |
+| recall con presupuesto 20% | 0.6348 | 0.6529 |
 | Brier | 0.1190 | 0.1196 |
 
-**Lectura.** Con un presupuesto de llamadas del 10%, el modelo captura el 46.0% de los
-suscriptores contra el 10% que capturaría llamar al azar: una mejora de 4.6×. Validación y
-test coinciden estrechamente, que es lo esperable bajo un split aleatorio y no evidencia
-adicional de generalización.
+Validación y test coinciden de cerca, que es lo esperable: la estratificación mantiene la
+prevalencia constante y el split aleatorio no introduce cambio de régimen entre particiones.
+
+**Lectura de estos números.** Con un presupuesto de llamadas del 10%, el modelo captura
+46.0% de los suscriptores contra 10% que capturaría llamar al azar: una mejora de 4.6×.
+
+**Advertencia sobre la comparabilidad.** Estas cifras asumen que los clientes futuros
+provienen de la misma distribución que los pasados. El **mismo modelo y el mismo régimen de
+variables**, entrenado y validado con un corte temporal en lugar de aleatorio, da esto
+(métricas de validación, los cuatro brazos corren en la misma sesión):
+
+| `rf_depth20`, régimen `full` | val F1 | val ROC-AUC | val lift de AP |
+|---|---|---|---|
+| split aleatorio (seleccionado) | 0.5028 | 0.7922 | 4.1655 |
+| split temporal | **0.0000** | **0.5482** | **1.0781** |
+
+No es una degradación gradual: el modelo deja de identificar positivos por completo. El
+archivo está ordenado cronológicamente y la tasa de contratación pasa de 2.77% a 45.93%
+entre el primer y el último decil, mientras el euríbor cae de 4.86 a 0.80. Ver
+`DECISIONS.md`.
 
 ## Limitaciones
 
-1. **Este número no sobrevive a un cambio de período, y está medido.** Bajo split aleatorio
-   el lift de AP es 4.15×. Los mismos siete algoritmos entrenados bajo corte temporal
-   —entrenar con 2008–2009, evaluar en 2010— rinden entre 0.80× y 1.80×. El archivo está
-   ordenado cronológicamente, así que el split aleatorio permite al modelo ver el mismo
-   período a ambos lados del corte. **Para un despliegue real la cifra relevante es la
-   temporal, no la de esta ficha.** Tabla completa en `artifacts/comparison_all_runs.csv`.
-2. **El umbral 0.5 está atado a esta prevalencia** (11.7%). Cualquier despliegue sobre una
-   población con otra tasa base debe recalibrarlo.
-3. **Usa indicadores macroeconómicos** (`euribor3m`, `nr.employed`, `emp.var.rate`,
-   `cons.price.idx`, `cons.conf.idx`), que codifican el calendario. Aportan desempeño bajo
-   split aleatorio y lo destruyen bajo split temporal, por la razón del punto 1.
-4. **Techo de precisión por ruido irreducible.** 237 grupos de clientes con idénticas
+1. **La evaluación supone una distribución estable en el tiempo.** El split aleatorio mezcla
+   2008, 2009 y 2010 en las tres particiones, así que el modelo ve el futuro durante el
+   entrenamiento. El mismo modelo bajo corte temporal baja a F1 **0.000** y ROC-AUC 0.548,
+   indistinguible del azar. **Las cifras reportadas son el techo optimista, no el desempeño
+   esperable al predecir un período que el modelo no vio.**
+2. **Las variables macroeconómicas codifican el calendario.** `euribor3m` y `nr.employed`
+   decrecen monótonamente a lo largo del archivo, así que bajo un split aleatorio funcionan
+   en parte como identificador del período. Es parte de por qué el régimen `full` supera al
+   `nomacro` (val F1 0.503 vs 0.457) y parte de por qué ese margen no sobrevive al tiempo.
+3. **El umbral 0.5 está atado a la prevalencia de entrenamiento (11.67%).** Cualquier
+   despliegue con una tasa base distinta debe recalibrarlo.
+4. **El score no es una probabilidad.** Entrenado con `class_weight="balanced_subsample"`,
+   que distorsiona los niveles a propósito. Brier 0.120.
+5. **Techo de precisión por ruido irreducible.** 237 grupos de clientes con idénticas
    variables observables tienen respuestas distintas.
-5. **Sin búsqueda de hiperparámetros.** Siete configuraciones elegidas a mano.
-6. **Una sola semilla de partición.** No se midió la varianza del split aleatorio.
-7. **Los datos tienen más de 15 años.** El comportamiento financiero, los canales de contacto
+6. **Sin búsqueda de hiperparámetros.** Siete configuraciones elegidas a mano.
+7. **Varianza medida solo sobre semillas de entrenamiento**, no sobre el remuestreo de las
+   particiones.
+8. **Los datos tienen más de 15 años.** El comportamiento financiero, los canales de contacto
    y el marco regulatorio cambiaron.
-8. **Probabilidades no calibradas.** El Brier de 0.1196 es aceptable, pero el score debe
-   leerse como ordenamiento, no como probabilidad de contratación.
 
 ## Riesgos y consideraciones éticas
 

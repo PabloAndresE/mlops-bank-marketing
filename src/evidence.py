@@ -67,7 +67,9 @@ def local_score() -> float:
     import joblib
     import pandas as pd
 
-    pipe = joblib.load("exports/bank_marketing_pipeline.joblib")
+    # The committed copy, not the exports/ duplicate: exports/ is gitignored, so a clone
+    # only has this one.
+    pipe = joblib.load("registry/champion/model.pkl")
     return round(float(pipe.predict_proba(pd.DataFrame([VALID]))[:, 1][0]), 6)
 
 

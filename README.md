@@ -100,7 +100,7 @@ por dos razones:
 | SHA-256 | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | Filas crudas | 41.188 → **39.404** tras deduplicar (1.784 eliminadas) |
 | Objetivo | 11.67% positivos |
-| Particiones | 70/15/15 → 27.582 / 5.911 / 5.911 |
+| Particiones | 60/20/20 aleatorio estratificado → 23.642 / 7.881 / 7.881 |
 
 El hash se verifica en `make data`, se registra como tag en cada run y queda escrito en
 `artifacts/serving_schema.json`. El dataset está en el gitignore; `make data` lo reconstruye.
@@ -118,9 +118,12 @@ El hash se verifica en `make data`, se registra como tag en cada run y queda esc
 
 ### Particionado y prevención de fuga
 
-- **El protocolo principal es temporal 70/15/15 por posición.** Los puntos de corte se fijaron
-  antes de entrenar ningún modelo. La inspección de drift que los motivó usó únicamente el
-  objetivo y el calendario, nunca una métrica de modelo.
+- **El protocolo principal es aleatorio estratificado 60/20/20**, el de los notebooks del
+  curso. La estratificación mantiene la prevalencia en 11.67% en las tres particiones, que es
+  lo que hace comparable una métrica de umbral como F1 entre validación y test.
+- **El corte temporal 60/20/20 por posición se entrena en paralelo como contraste.** Los
+  puntos de corte se fijaron antes de entrenar ningún modelo, y la inspección de drift que los
+  motivó usó únicamente el objetivo y el calendario, nunca una métrica de modelo.
 - **Ninguna transformación aprende nada fuera de entrenamiento.** Imputación, one-hot encoding
   y escalamiento viven dentro del `sklearn.Pipeline`, así que `fit` solo ve la partición de
   entrenamiento. El test `test_preprocessor_statistics_depend_only_on_fit_data` perturba
@@ -305,13 +308,17 @@ tener acceso al código de entrenamiento:
 
 ```
 loading models:/bank-marketing-propensity@champion
-  source run : rf_depth10__temporal__nomacro
+  source run : rf_depth20__random__full
   dataset sha: 74adfc578bf77a7f...
-  test lift  : 1.220x
+  test lift  : 4.149x
+
 scored 5 records without retraining:
     score decision
-0  0.4630     skip
-4  0.5205     call
+0  0.2505     skip
+1  0.2602     skip
+2  0.2001     skip
+3  0.1885     skip
+4  0.2868     skip
 ```
 
 `artifacts/serving_schema.json` es el contrato para el servicio FastAPI de la semana 2: URI del
@@ -336,13 +343,23 @@ la lista crece con cada estimador que se agrega. Ambos notebooks tienen razón e
 formatos ejecutan código al deserializar, así que solo deberían cargarse artefactos producidos
 por este repo.
 
-Tres desviaciones deliberadas, con sus razones:
+El protocolo de selección es el del curso: **split aleatorio estratificado 60/20/20, todas
+las variables salvo la fuga `duration`, ranking por `val_f1` al umbral 0.5**. También se
+adoptan de los notebooks los runs anidados, `mlflow.log_input`, los tags `session_id` y
+`purpose`, `log_dict` para el esquema, `MLFLOW_TRACKING_URI` por entorno, la carpeta
+`exports/` y `cloudpickle` como formato de serialización (misma razón que el notebook 05:
+las listas de tipos confiables de skops difieren entre algoritmos y versiones).
+
+Dos **adiciones** sobre lo que hacen los notebooks, ninguna de las cuales reemplaza nada:
 
 | | Notebooks | Aquí | Por qué |
 |---|---|---|---|
-| Split | 60/20/20 aleatorio estratificado | 70/15/15 temporal | El enunciado permite una estrategia equivalente justificada. Sobre churn sintético i.i.d. el split aleatorio es correcto; sobre este dataset filtra el calendario (medido: 1.8–2.4× de inflación). |
-| Métrica de ordenamiento | `val_f1` desde `predict()` con umbral 0.5 | `val_ap_lift_over_prevalence` desde `predict_proba` | F1 con umbral fijo es razonable con la prevalencia de 21.2% de los notebooks (verificado re-ejecutando su generador con `SEED=42`), donde 0.5 cae cerca de un punto de operación sensato. Acá la prevalencia es 11.7% global, 5.8% en el train temporal y 39.5% en test, así que F1 mediría sobre todo dónde quedó el umbral y no la calidad del ordenamiento. `val_f1` igual se registra en cada run, así que el orden de los notebooks es reproducible desde estos runs. |
-| Baseline | ninguno | `DummyClassifier(strategy="prior")` en cada sweep | Sin él no hay forma de distinguir un lift de 1.14× (`hgb_lr0.03_deep` temporal) de un modelo que funciona. Ese run está apenas por encima del prior y se habría leído como un resultado legítimo. |
+| Baseline | ninguno | `DummyClassifier(strategy="prior")` en cada sweep | Sin él no hay forma de distinguir un lift de 1.08× de un modelo que funciona. Varios runs del brazo temporal quedan apenas por encima del prior y se habrían leído como resultados legítimos. |
+| Brazo de contraste | solo el split aleatorio | los 28 runs se entrenan además bajo corte temporal | El enunciado del Taller 1 paga 15 puntos por prevención de fuga. El archivo está ordenado cronológicamente, así que medir el mismo modelo bajo ambos cortes es la evidencia de que esa fuga se buscó. No cambia qué modelo se registra. |
+
+Ambas son aditivas: cualquier número que produzcan los notebooks sobre este dataset es
+reproducible desde estos mismos runs, porque `val_f1` y las métricas del split aleatorio
+están registradas en todos.
 
 ---
 
@@ -367,7 +384,7 @@ republica el archivo el stage falla en vez de reentrenar sobre bytes distintos.
 
 | | |
 |---|---|
-| Commit del modelo | `2ac9651` (registrado en `release_manifest.json`) |
+| Commit del modelo | `c3737e3` (registrado en `release_manifest.json`) |
 | SHA-256 del dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | Descriptor de datos | [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md) |
 | MD5 en `dvc.lock` | `f6cb2c1256ffe2836b36df321f46e92c` |
@@ -380,6 +397,20 @@ dvc repro   # reconstruye desde la fuente pública y vuelve a verificar el hash
 ```
 
 ## Modelo y linaje
+
+Referencia completa del modelo entregado:
+
+| | |
+|---|---|
+| **Modelo registrado** | `bank-marketing-propensity` |
+| **Versión / alias** | **v1** / `champion` |
+| **URI** | `models:/bank-marketing-propensity@champion` |
+| **Run de origen** | `074cc9be0eeb400ea9c7f6f486bd78c2` (`rf_depth20__random__full`) |
+| **Experimento** | `bank_marketing_taller1` (28 runs candidatos + 4 padres) |
+| **Regla de selección** | `max metrics.val_f1 within split=random, regime=full` |
+| **SHA-256 del artefacto** | `decd60ae72483307203fd12d36e2c7803d204889457efd2e40f7ea691fe57d9b` |
+| **Commit** | `c3737e3` |
+| **Manifiesto** | [`release_manifest.json`](release_manifest.json) |
 
 `release_manifest.json` fija versión del registry, run de origen, métricas de validación y
 test, hash del dataset, commit de git, versiones de dependencias y el SHA-256 del artefacto.
@@ -400,8 +431,8 @@ La verificación local es doble, porque un hash prueba que los bytes están inta
 que sigan comportándose igual:
 
 ```
-artifact sha256 : 498e90ac36264f1a2e620249d15eda50... OK
-control scores  : [0.463009, 0.436068, 0.456865, 0.417798, 0.520499] OK
+artifact sha256 : decd60ae72483307203fd12d36e2c780... OK
+control scores  : [0.250462, 0.26016, 0.200107, 0.18848, 0.286779] OK
 dependencies    : 4 pinned, all match
 INTEGRITY CHECK PASSED
 ```
@@ -420,7 +451,7 @@ make serve     # uvicorn local en :8000, docs en /docs
 | `GET /health` | Liveness **y** procedencia: versión, run, hash del artefacto y del dataset, commit, e `integrity_verified` |
 | `POST /predict` | Puntúa un registro y devuelve el score junto con la versión del modelo |
 
-El esquema Pydantic cubre las 15 variables con dominios explícitos, rangos y una regla
+El esquema Pydantic cubre las 20 variables con dominios explícitos, rangos y una regla
 cruzada: `was_contacted_before=0` obliga a `pdays_since_contact=null`, porque son un par
 decodificado del centinela `pdays=999` y la contradicción no debe llegar al imputador.
 `extra="forbid"` hace que un campo mal escrito sea un 422 y no una clave ignorada en
@@ -475,8 +506,8 @@ no solo como proceso vivo.
 Evidencia completa en [`reports/EVIDENCIA_INFERENCIA.md`](reports/EVIDENCIA_INFERENCIA.md):
 
 ```
-local      : 0.454354
-contenedor : 0.454354
+local      : 0.217653
+contenedor : 0.217653
 coinciden  : True
 ```
 
@@ -492,7 +523,7 @@ para evaluar está **versionado en este repositorio público**:
 |---|---|---|
 | Tracking de MLflow (63 runs) | `mlflow_tracking.db` (2.1 MB, versionado) | `make ui-committed` y abrir `127.0.0.1:5000` |
 | Modelo registrado v1 `champion` | el mismo `.db` + `mlartifacts/` | `models:/bank-marketing-propensity@champion` |
-| Pipeline serializado | `exports/bank_marketing_pipeline.joblib` | `joblib.load(...)`, o directamente la API |
+| Pipeline serializado | `registry/champion/model.pkl` (versionado) | `joblib.load(...)`, o directamente la API |
 | Manifiesto de release | `release_manifest.json` | `make verify` / `make verify-recovered` |
 | Dataset | DVC (`dvc.lock`) | `dvc repro` o `dvc pull` |
 | Contrato de entrada | `service/contract.json` | también en `/docs` del servicio |
@@ -512,7 +543,7 @@ y anonimizado (ver [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md)).
 ## Pruebas y gobernanza
 
 ```bash
-make test   # 45 pruebas
+make test   # 53 pruebas
 ```
 
 Auditoría del repositorio contra cada requisito literal del enunciado:

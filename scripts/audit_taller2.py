@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # so `service` imports when run from scripts/
 RESULTS: list[tuple[str, str, bool, str]] = []
 
 
@@ -91,9 +92,17 @@ def main() -> int:
     check(s, "Implementa FastAPI", "FastAPI(" in app)
     check(s, "GET /health", '@app.get("/health"' in app)
     check(s, "POST /predict", '@app.post("/predict"' in app)
+    # Compare against the contract rather than a hardcoded count: the feature set changes
+    # with the selection regime, and a literal here silently fails when it does.
+    from service.schemas import PredictRequest
+
+    declared = set(contract.get("feature_order", []))
+    in_schema = {
+        f.alias or n for n, f in PredictRequest.model_fields.items()
+    }
     check(s, "Esquema Pydantic adaptado a las variables del proyecto",
-          "BaseModel" in schemas and contract.get("n_features") == 15,
-          f"{contract.get('n_features')} variables del proyecto")
+          bool("BaseModel" in schemas and declared and declared == in_schema),
+          f"{len(declared)} variables, idénticas al contrato")
     check(s, "Valida entradas",
           'extra="forbid"' in schemas and "model_validator" in schemas,
           "dominios, rangos, extra=forbid y regla cruzada")

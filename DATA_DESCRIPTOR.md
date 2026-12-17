@@ -70,20 +70,25 @@ verificable: los bloques de `month` son contiguos y `nr.employed` decrece de for
 | `poutcome` | categórica | failure, nonexistent, success |
 | `pdays_since_contact` | real, nulable | días desde el contacto previo |
 | `was_contacted_before` | binaria | derivada del centinela `pdays=999` |
+| `emp.var.rate` | real | −3.4 a 1.4 |
+| `cons.price.idx` | real | 92.201 a 94.767 |
+| `cons.conf.idx` | real | −50.8 a −26.9 |
+| `euribor3m` | real | 0.634 a 5.045 |
+| `nr.employed` | real | 4963.6 a 5228.1 |
 
 El contrato de servicio completo, con los niveles permitidos y cuáles vio el encoder
 durante el entrenamiento, está en [`service/contract.json`](service/contract.json).
 
-### Variables excluidas deliberadamente
+### Variable excluida deliberadamente
 
 | variable | por qué se excluye |
 |---|---|
-| `duration` | **Fuga.** Solo se conoce después de terminar la llamada; si dura 0 segundos, `y="no"` por construcción. No puede usarse para decidir a quién llamar. Se excluye en todos los regímenes. |
+| `duration` | **Fuga.** Solo se conoce después de terminar la llamada; si dura 0 segundos, `y="no"` por construcción. No puede usarse para decidir a quién llamar, y el enunciado pide explícitamente evitar fuga. |
 
-Los cinco indicadores macroeconómicos **sí** se usan (régimen `full`). Codifican el
-calendario, lo que bajo split aleatorio aporta desempeño y bajo split temporal obliga a
-extrapolar fuera del rango visto; el régimen `nomacro` que los excluye está entrenado y
-reportado como contraste.
+Las cinco variables macroeconómicas (`emp.var.rate`, `cons.price.idx`, `cons.conf.idx`,
+`euribor3m`, `nr.employed`) **sí** forman parte del modelo bajo el régimen `full`, que es el
+usado para la selección. Se midió también el régimen sin ellas (`nomacro`) como ablación;
+ver `DECISIONS.md`.
 
 ### Codificación de faltantes
 
@@ -103,8 +108,7 @@ reales y, en el caso de `pdays`, a un par explícito (bandera + valor nulable). 
 
 ## Particiones
 
-Protocolo de selección: split **aleatorio estratificado** 60/20/20, como en los notebooks
-del curso.
+Split **aleatorio estratificado 60/20/20**, el protocolo enseñado en el curso:
 
 | partición | filas | prevalencia de `y="yes"` |
 |---|---|---|
@@ -113,21 +117,19 @@ del curso.
 | test reservado | 7 881 | 11.66% |
 | **total** | **39 404** | **11.67%** |
 
-La estratificación mantiene la prevalencia constante en las tres particiones, que es la
-condición bajo la cual F1 al umbral 0.5 es comparable entre ellas.
+La estratificación mantiene la prevalencia constante en las tres particiones, que es lo que
+permite comparar métricas de umbral como F1 entre validación y test.
 
-### Contraste temporal (reportado, no usado para seleccionar)
+### Contraste medido: split temporal
 
-El mismo código corre con `--split temporal`, cortando por posición en las mismas
-proporciones 60/20/20. Ahí las prevalencias se separan: 5.0% / 11.4% / 31.9%. No es un
-error de muestreo, es el fenómeno que el archivo contiene — la tasa de contratación sube
-del 2.77% en el primer decil cronológico al 45.93% en el último, mientras el euríbor cae de
-4.86 a 0.80.
+El archivo está ordenado cronológicamente, así que cortarlo por posición en lugar de
+barajarlo produce un régimen distinto. Se entrenan los 28 runs bajo ambos protocolos y la
+tabla comparativa reporta los dos. Con split temporal las prevalencias se separan
+(5.0% / 11.4% / 31.9%) porque la tasa de contratación sube del 2.77% en el primer decil
+cronológico al 45.93% en el último, mientras el euríbor cae de 4.86 a 0.80.
 
-Ese contraste es la razón por la que el desempeño bajo split aleatorio (lift de AP 4.15×)
-no debe leerse como una estimación de lo que el modelo haría prediciendo un período futuro
-(entre 0.80× y 1.80× según el algoritmo). Ambos conjuntos de runs están en
-`artifacts/comparison_all_runs.csv`.
+El modelo registrado se selecciona bajo el split aleatorio. El análisis temporal queda como
+medición de contraste, documentado en `DECISIONS.md`.
 
 ## Limitaciones conocidas
 

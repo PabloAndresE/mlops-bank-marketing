@@ -77,7 +77,7 @@ def main() -> None:
             "    make train && make select\n"
             "Alternatively, score with the exported pipeline, which needs no registry:\n"
             "    python -c \"import joblib,json,pandas as pd; \\\n"
-            "        p=joblib.load('exports/bank_marketing_pipeline.joblib'); \\\n"
+            "        p=joblib.load('registry/champion/model.pkl'); \\\n"
             "        print(p.predict_proba(pd.DataFrame("
             "json.load(open('exports/input_example.json'))))[:,1])\"\n"
             f"\nUnderlying error: {type(exc).__name__}: {exc}"

@@ -24,6 +24,67 @@ SOURCE = Path("mlruns.db")
 DEST = Path("mlflow_tracking.db")
 REPO_ROOT = str(Path.cwd().resolve())
 
+# Stable, committed home for the champion's artifacts. MLflow stores them under a path
+# containing a model id that changes on every retrain, so versioning that path directly
+# needs a .gitignore rule naming the id -- which silently stops matching the next time the
+# model is rebuilt, and `make verify-recovered` fails for anyone but the author. Copying
+# to a fixed directory and repointing the database at it keeps the ignore rules stable.
+REGISTRY_DIR = Path("registry/champion")
+REGISTERED_NAME = "bank-marketing-propensity"
+ALIAS = "champion"
+
+
+def _export_champion_artifacts(con: sqlite3.Connection) -> str | None:
+    """Copy the aliased model's artifacts to a fixed path and repoint the database.
+
+    Returns the model id, or None when no alias is registered yet.
+    """
+    row = con.execute(
+        """
+        SELECT mv.storage_location, mv.version
+        FROM registered_model_aliases a
+        JOIN model_versions mv
+          ON mv.name = a.name AND mv.version = a.version
+        WHERE a.name = ? AND a.alias = ?
+        """,
+        (REGISTERED_NAME, ALIAS),
+    ).fetchone()
+    if row is None:
+        print(f"  no {ALIAS!r} alias registered; skipped the artifact export")
+        return None
+
+    storage_location, version = row
+    model_id = storage_location.rstrip("/").split("/")[-2] if storage_location else None
+
+    src = Path(storage_location)
+    if not src.is_absolute():
+        src = Path(REPO_ROOT) / src
+    if not src.exists():
+        print(f"  champion artifacts not found at {src}; skipped")
+        return model_id
+
+    if REGISTRY_DIR.exists():
+        shutil.rmtree(REGISTRY_DIR)
+    REGISTRY_DIR.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, REGISTRY_DIR)
+
+    # Point every reference at the committed copy, so a clone resolves the alias without
+    # needing the gitignored mlruns/ tree.
+    target = f"./{REGISTRY_DIR.as_posix()}"
+    con.execute(
+        "UPDATE model_versions SET storage_location = ? WHERE name = ? AND version = ?",
+        (target, REGISTERED_NAME, version),
+    )
+    if model_id:
+        con.execute(
+            "UPDATE logged_models SET artifact_location = ? WHERE model_id = ?",
+            (target, model_id),
+        )
+    con.commit()
+    n = sum(1 for f in REGISTRY_DIR.rglob("*") if f.is_file())
+    print(f"  exported {n} champion artifacts to {REGISTRY_DIR} (v{version})")
+    return model_id
+
 
 def main() -> None:
     if not SOURCE.exists():
@@ -31,6 +92,8 @@ def main() -> None:
 
     shutil.copy(SOURCE, DEST)
     con = sqlite3.connect(DEST)
+
+    champion_model_id = _export_champion_artifacts(con)
 
     # `logged_models` is new in MLflow 3.x and holds the artifact location of every
     # registered model version. Missing it meant the exported database still pointed at

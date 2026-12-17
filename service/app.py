@@ -28,7 +28,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("service")
 
 # Paths are overridable so the container can mount them elsewhere.
-ARTIFACT_PATH = Path(os.getenv("MODEL_ARTIFACT", "exports/bank_marketing_pipeline.joblib"))
+ARTIFACT_PATH = Path(os.getenv("MODEL_ARTIFACT", "registry/champion/model.pkl"))
 MANIFEST_PATH = Path(os.getenv("RELEASE_MANIFEST", "release_manifest.json"))
 THRESHOLD = float(os.getenv("DECISION_THRESHOLD", "0.5"))
 

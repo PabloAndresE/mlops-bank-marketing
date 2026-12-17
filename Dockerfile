@@ -22,7 +22,7 @@ RUN pip install --no-cache-dir -r requirements-service.txt
 
 # The model artifact, its manifest and the input contract. Copied explicitly rather than
 # with `COPY . .` so nothing unexpected (datasets, mlruns, notebooks) lands in the image.
-COPY exports/bank_marketing_pipeline.joblib exports/bank_marketing_pipeline.joblib
+COPY registry/champion/model.pkl            registry/champion/model.pkl
 COPY exports/input_example.json             exports/input_example.json
 COPY release_manifest.json                  release_manifest.json
 COPY service/                               service/

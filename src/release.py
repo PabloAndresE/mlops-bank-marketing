@@ -34,7 +34,9 @@ from mlflow.tracking import MlflowClient
 from .train import ARTIFACTS, EXPORTS, TRACKING_URI
 
 MANIFEST_PATH = Path("release_manifest.json")
-ARTIFACT_PATH = EXPORTS / "bank_marketing_pipeline.joblib"
+# The committed copy under registry/, not the exports/ duplicate: this is the one a clone
+# actually has, so it is the one whose integrity is worth asserting.
+ARTIFACT_PATH = Path("registry/champion/model.pkl")
 REGISTERED_NAME = "bank-marketing-propensity"
 ALIAS = "champion"
 

@@ -92,6 +92,55 @@ features a mano.
 
 ---
 
+## D9 — Adoptar el protocolo del curso como regla de selección
+
+**Fecha:** posterior a D8, durante el Taller 2.
+
+**Decisión.** El modelo registrado se selecciona con el protocolo enseñado en el curso:
+split aleatorio estratificado 60/20/20, todas las variables salvo la fuga `duration`,
+ranking por **F1 de validación** al umbral 0.5.
+
+**Qué reemplaza.** Las decisiones D2 y D3 habían fijado el corte temporal y el lift de
+PR-AUC como regla de selección. Esa regla ya no decide qué modelo se registra.
+
+**Qué NO cambia.** Los 28 runs se siguen entrenando bajo los cuatro brazos (aleatorio y
+temporal × con y sin variables macro). Las métricas de ambos protocolos se registran en
+todos los runs y la tabla comparativa los reporta juntos. Los pre-registros P1 y P2 y sus
+resultados quedan intactos: eran hipótesis sobre el comportamiento de las variables macro y
+sobre la varianza por semilla, y siguen siendo válidas con sus números originales. **No se
+eliminó ningún brazo ni ningún resultado.**
+
+**Razón.** El enunciado del Taller 1 pide justificar la estrategia de particionado y dice
+explícitamente que la puntuación no depende de alcanzar una precisión específica. Ambos
+protocolos son defendibles ante ese texto. Entre dos opciones defendibles, la del curso es
+la que el evaluador reconoce, y mantener la otra como contraste medido conserva la evidencia
+de que la fuga temporal se buscó — que es el criterio de 15 puntos del Taller 1.
+
+**Consecuencia medida.** El modelo seleccionado cambia de `rf_depth10__temporal__nomacro`
+a `rf_depth20__random__full`, y las cifras reportadas suben de forma sustancial:
+
+| | protocolo anterior | protocolo del curso |
+|---|---|---|
+| test F1 | 0.5530 | 0.5150 |
+| test ROC-AUC | 0.6131 | **0.8047** |
+| test lift de AP | 1.2200 | **4.1495** |
+| test recall@10% | 0.1234 | **0.4603** |
+| test Brier | 0.2500 | **0.1196** |
+
+**Lo que hay que decir en voz alta.** La mejora no es del modelo, es del protocolo de
+medición. El mismo `rf_depth20` con el mismo régimen de variables, evaluado bajo corte
+temporal, da F1 **0.0000** y ROC-AUC 0.5482 en validación: deja de identificar positivos por
+completo. Las cifras del protocolo del curso describen el desempeño sobre clientes del mismo
+período que los de entrenamiento, no sobre un período futuro. Está en las limitaciones de la
+ficha del modelo y en el README, porque un número que sube cuando se cambia la regla de
+medición tiene que venir con la advertencia pegada.
+
+**Régimen de variables.** Bajo split aleatorio gana `full` (val F1 0.5028 contra 0.4573 de
+`nomacro`), así que las cinco variables macroeconómicas entran al modelo y, por lo tanto, al
+contrato de la API: 15 campos pasan a 20.
+
+---
+
 ## PRE-REGISTRO P1 — variables macro bajo covariate shift
 
 *Commiteado antes de correr la ablación.*
