@@ -1,0 +1,254 @@
+{
+  "schema_version": "1.0",
+  "derived_from": "full source dataset (not a single split)",
+  "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
+  "n_features": 15,
+  "feature_order": [
+    "job",
+    "marital",
+    "education",
+    "default",
+    "housing",
+    "loan",
+    "contact",
+    "month",
+    "day_of_week",
+    "poutcome",
+    "age",
+    "campaign",
+    "previous",
+    "pdays_since_contact",
+    "was_contacted_before"
+  ],
+  "categorical": {
+    "job": {
+      "allowed": [
+        "admin.",
+        "blue-collar",
+        "entrepreneur",
+        "housemaid",
+        "management",
+        "retired",
+        "self-employed",
+        "services",
+        "student",
+        "technician",
+        "unemployed"
+      ],
+      "nullable": true,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "admin.",
+        "blue-collar",
+        "entrepreneur",
+        "housemaid",
+        "management",
+        "retired",
+        "self-employed",
+        "services",
+        "student",
+        "technician",
+        "unemployed"
+      ],
+      "accepted_but_unseen": []
+    },
+    "marital": {
+      "allowed": [
+        "divorced",
+        "married",
+        "single"
+      ],
+      "nullable": true,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "divorced",
+        "married",
+        "single"
+      ],
+      "accepted_but_unseen": []
+    },
+    "education": {
+      "allowed": [
+        "basic.4y",
+        "basic.6y",
+        "basic.9y",
+        "high.school",
+        "illiterate",
+        "professional.course",
+        "university.degree"
+      ],
+      "nullable": true,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "basic.4y",
+        "basic.6y",
+        "basic.9y",
+        "high.school",
+        "illiterate",
+        "professional.course",
+        "university.degree"
+      ],
+      "accepted_but_unseen": []
+    },
+    "default": {
+      "allowed": [
+        "no",
+        "yes"
+      ],
+      "nullable": true,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "no",
+        "yes"
+      ],
+      "accepted_but_unseen": []
+    },
+    "housing": {
+      "allowed": [
+        "no",
+        "yes"
+      ],
+      "nullable": true,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "no",
+        "yes"
+      ],
+      "accepted_but_unseen": []
+    },
+    "loan": {
+      "allowed": [
+        "no",
+        "yes"
+      ],
+      "nullable": true,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "no",
+        "yes"
+      ],
+      "accepted_but_unseen": []
+    },
+    "contact": {
+      "allowed": [
+        "cellular",
+        "telephone"
+      ],
+      "nullable": false,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "cellular",
+        "telephone"
+      ],
+      "accepted_but_unseen": []
+    },
+    "month": {
+      "allowed": [
+        "apr",
+        "aug",
+        "dec",
+        "jul",
+        "jun",
+        "mar",
+        "may",
+        "nov",
+        "oct",
+        "sep"
+      ],
+      "nullable": false,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "apr",
+        "aug",
+        "dec",
+        "jul",
+        "jun",
+        "mar",
+        "may",
+        "nov",
+        "oct"
+      ],
+      "accepted_but_unseen": [
+        "sep"
+      ]
+    },
+    "day_of_week": {
+      "allowed": [
+        "fri",
+        "mon",
+        "thu",
+        "tue",
+        "wed"
+      ],
+      "nullable": false,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "fri",
+        "mon",
+        "thu",
+        "tue",
+        "wed"
+      ],
+      "accepted_but_unseen": []
+    },
+    "poutcome": {
+      "allowed": [
+        "failure",
+        "nonexistent",
+        "success"
+      ],
+      "nullable": false,
+      "null_means": "the source encodes missing as the string 'unknown'",
+      "seen_in_training": [
+        "failure",
+        "nonexistent",
+        "success"
+      ],
+      "accepted_but_unseen": []
+    }
+  },
+  "numeric": {
+    "age": {
+      "dtype": "integer",
+      "observed_min": 17.0,
+      "observed_max": 98.0,
+      "nullable": false
+    },
+    "campaign": {
+      "dtype": "integer",
+      "observed_min": 1.0,
+      "observed_max": 56.0,
+      "nullable": false
+    },
+    "previous": {
+      "dtype": "integer",
+      "observed_min": 0.0,
+      "observed_max": 7.0,
+      "nullable": false
+    },
+    "pdays_since_contact": {
+      "dtype": "number",
+      "observed_min": 0.0,
+      "observed_max": 27.0,
+      "nullable": true
+    }
+  },
+  "binary": {
+    "was_contacted_before": {
+      "allowed": [
+        0,
+        1
+      ]
+    }
+  },
+  "cross_field_rules": [
+    {
+      "rule": "was_contacted_before == 0 implies pdays_since_contact is null",
+      "reason": "pdays=999 in the source is a sentinel for 'never contacted'. The two fields are a decoded pair; an un-contacted client cannot have days since contact."
+    }
+  ],
+  "output": {
+    "probability": "P(subscribes) in [0, 1]",
+    "calibration": "rank-calibrated only; class_weight='balanced' distorts levels"
+  }
+}
