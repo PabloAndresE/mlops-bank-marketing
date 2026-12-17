@@ -56,11 +56,21 @@ def git_commit() -> dict:
         except Exception:
             return "unknown"
 
+    # The manifest is itself an uncommitted file at the moment it is generated, so it
+    # must be excluded or `dirty` is always true and carries no information.
+    porcelain = run("git", "status", "--porcelain")
+    dirty_paths = [
+        line[3:].strip()
+        for line in porcelain.splitlines()
+        if line[3:].strip() and line[3:].strip() != MANIFEST_PATH.name
+    ]
+
     return {
         "commit": run("git", "rev-parse", "HEAD"),
         "short": run("git", "rev-parse", "--short", "HEAD"),
         "branch": run("git", "rev-parse", "--abbrev-ref", "HEAD"),
-        "dirty": bool(run("git", "status", "--porcelain")),
+        "dirty": bool(dirty_paths),
+        "dirty_paths": dirty_paths,
     }
 
 
