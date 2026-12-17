@@ -1,0 +1,192 @@
+"""API tests: valid inputs, invalid inputs, and contract/manifest consistency.
+
+The invalid cases are the point. An inference service that accepts anything and returns a
+number is worse than one that refuses, because a wrong score is indistinguishable from a
+right one downstream.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from service.app import app
+from service.schemas import PredictRequest
+
+VALID = {
+    "job": "technician", "marital": "married", "education": "professional.course",
+    "default": "no", "housing": "yes", "loan": "no", "contact": "cellular",
+    "month": "may", "day_of_week": "mon", "poutcome": "nonexistent",
+    "age": 41, "campaign": 2, "previous": 0,
+    "pdays_since_contact": None, "was_contacted_before": 0,
+}
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+# --------------------------------------------------------------------------- health
+
+
+def test_health_reports_ok_and_provenance(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "ok"
+    assert body["model_loaded"] is True
+    assert body["integrity_verified"] is True
+    # Provenance must be answerable from the service itself, not from a wiki.
+    assert body["model_name"] == "bank-marketing-propensity"
+    assert isinstance(body["model_version"], int)
+    assert len(body["model_run_id"]) == 32
+    assert len(body["artifact_sha256"]) == 64
+    assert len(body["dataset_sha256"]) == 64
+
+
+# ---------------------------------------------------------------------- valid input
+
+
+def test_predict_valid_returns_score_and_version(client):
+    r = client.post("/predict", json=VALID)
+    assert r.status_code == 200
+    body = r.json()
+    assert 0.0 <= body["probability"] <= 1.0
+    assert body["decision"] in {"call", "skip"}
+    assert body["model_version"] == 1
+    assert body["model_run_id"]
+    assert "rank-calibrated" in body["calibration_warning"]
+
+
+def test_predict_is_deterministic(client):
+    """Same input, same score. Guards against accidental randomness in serving."""
+    a = client.post("/predict", json=VALID).json()["probability"]
+    b = client.post("/predict", json=VALID).json()["probability"]
+    assert a == b
+
+
+def test_nulls_are_accepted_for_nullable_categoricals(client):
+    """The source encodes missing as 'unknown'; the API takes null and imputes."""
+    payload = VALID | {"job": None, "education": None, "default": None}
+    r = client.post("/predict", json=payload)
+    assert r.status_code == 200
+
+
+def test_level_unseen_in_training_is_accepted(client):
+    """month='sep' never appears in the temporal training split but is a real month.
+
+    The encoder routes it to the infrequent bucket. Rejecting it at the edge would be a
+    contract bug, which is exactly what a test-split-derived schema would have caused.
+    """
+    r = client.post("/predict", json=VALID | {"month": "sep"})
+    assert r.status_code == 200
+
+
+def test_contacted_before_requires_pdays(client):
+    payload = VALID | {"was_contacted_before": 1, "pdays_since_contact": 6.0}
+    assert client.post("/predict", json=payload).status_code == 200
+
+
+# -------------------------------------------------------------------- invalid input
+
+
+@pytest.mark.parametrize(
+    "mutation, field",
+    [
+        ({"job": "astronaut"}, "job"),
+        ({"marital": "complicated"}, "marital"),
+        ({"month": "smarch"}, "month"),
+        ({"contact": "carrier-pigeon"}, "contact"),
+        ({"default": "maybe"}, "default"),
+    ],
+)
+def test_unknown_category_is_rejected(client, mutation, field):
+    r = client.post("/predict", json=VALID | mutation)
+    assert r.status_code == 422
+    assert field in json.dumps(r.json())
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"age": -1},
+        {"age": 0},
+        {"age": 200},
+        {"campaign": 0},
+        {"previous": -5},
+        {"pdays_since_contact": -3},
+        {"was_contacted_before": 2},
+        {"was_contacted_before": -1},
+    ],
+)
+def test_out_of_range_numeric_is_rejected(client, mutation):
+    assert client.post("/predict", json=VALID | mutation).status_code == 422
+
+
+@pytest.mark.parametrize("missing", ["age", "campaign", "previous", "was_contacted_before"])
+def test_missing_required_field_is_rejected(client, missing):
+    payload = {k: v for k, v in VALID.items() if k != missing}
+    r = client.post("/predict", json=payload)
+    assert r.status_code == 422
+    assert missing in json.dumps(r.json())
+
+
+def test_unknown_field_is_rejected(client):
+    """extra='forbid': a typo'd field name must fail loudly, not be ignored."""
+    r = client.post("/predict", json=VALID | {"agee": 41})
+    assert r.status_code == 422
+
+
+def test_wrong_type_is_rejected(client):
+    assert client.post("/predict", json=VALID | {"age": "cuarenta"}).status_code == 422
+
+
+def test_contradictory_contact_history_is_rejected(client):
+    """was_contacted_before=0 with a pdays value is incoherent, not merely odd."""
+    r = client.post("/predict", json=VALID | {"was_contacted_before": 0,
+                                              "pdays_since_contact": 6.0})
+    assert r.status_code == 422
+    assert "pdays_since_contact" in json.dumps(r.json())
+
+    r = client.post("/predict", json=VALID | {"was_contacted_before": 1,
+                                              "pdays_since_contact": None})
+    assert r.status_code == 422
+
+
+def test_empty_and_malformed_bodies_are_rejected(client):
+    assert client.post("/predict", json={}).status_code == 422
+    assert client.post("/predict", content=b"not json").status_code == 422
+
+
+# ------------------------------------------------------------------- contract drift
+
+
+def test_schema_matches_contract():
+    """schemas.py spells out Literals for good OpenAPI docs; this catches the drift.
+
+    If contract.json gains a level and the Literal does not, the API silently rejects a
+    legitimate value. That is the failure this test exists to prevent.
+    """
+    contract = json.loads(Path("service/contract.json").read_text(encoding="utf-8"))
+    for field, spec in contract["categorical"].items():
+        annotation = PredictRequest.model_fields[field].annotation
+        literal_values = set()
+        for arg in getattr(annotation, "__args__", ()):
+            literal_values.update(getattr(arg, "__args__", ()))
+        assert literal_values == set(spec["allowed"]), (
+            f"{field}: schema has {sorted(literal_values)}, "
+            f"contract has {sorted(spec['allowed'])}"
+        )
+
+
+def test_manifest_matches_served_model(client):
+    manifest = json.loads(Path("release_manifest.json").read_text(encoding="utf-8"))
+    health = client.get("/health").json()
+    assert health["model_version"] == manifest["model"]["version"]
+    assert health["model_run_id"] == manifest["model"]["source_run_id"]
+    assert health["artifact_sha256"] == manifest["artifact"]["sha256"]
