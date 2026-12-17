@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2026-12-17T11:58:19+00:00",
+  "model": {
+    "registered_name": "bank-marketing-propensity",
+    "version": 1,
+    "alias": "champion",
+    "model_uri": "models:/bank-marketing-propensity@champion",
+    "source_run_id": "33920cae87fb4fc5b0b50dccf9d5dedf",
+    "source_run_name": "rf_depth10__temporal__nomacro",
+    "estimator": "RandomForestClassifier",
+    "model_family": "bagging"
+  },
+  "lineage": {
+    "git": {
+      "commit": "d5e75c0e0e3a937adc36d90dcc799fa32c72204b",
+      "short": "d5e75c0",
+      "branch": "main",
+      "dirty": true
+    },
+    "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
+    "dataset_source": "https://archive.ics.uci.edu/static/public/222/bank+marketing.zip",
+    "dataset_license": "CC BY 4.0 (Moro, Rita & Cortez, 2014)",
+    "dvc_stage": "fetch_data",
+    "split_strategy": "temporal",
+    "feature_regime": "nomacro",
+    "seed": "42",
+    "mlflow_tracking": "sqlite:///mlflow_tracking.db (committed)"
+  },
+  "metrics": {
+    "primary": "average_precision (reported as lift over prevalence)",
+    "validation": {
+      "ap_lift_over_prevalence": 2.1831500800645887,
+      "average_precision": 0.24450099018825203,
+      "brier": 0.22444134486338463,
+      "f1": 0.28953434762563396,
+      "precision": 0.2083609820836098,
+      "prevalence": 0.11199458636440535,
+      "recall": 0.4743202416918429,
+      "recall_at_10pct": 0.283987915407855,
+      "recall_at_20pct": 0.41389728096676737,
+      "roc_auc": 0.6695535158761359
+    },
+    "test": {
+      "ap_lift_over_prevalence": 1.220013970965167,
+      "average_precision": 0.4817311128798341,
+      "brier": 0.2500121944028437,
+      "f1": 0.5529986052998606,
+      "precision": 0.466196355085244,
+      "prevalence": 0.39485704618507866,
+      "recall": 0.6795201371036846,
+      "recall_at_10pct": 0.12339331619537275,
+      "recall_at_20pct": 0.2480719794344473,
+      "roc_auc": 0.6130811341334083
+    }
+  },
+  "artifact": {
+    "path": "exports/bank_marketing_pipeline.joblib",
+    "sha256": "498e90ac36264f1a2e620249d15eda50b42b92b7a36c0c85d08fb7c4b8f7b9f3",
+    "size_bytes": 7910187,
+    "format": "joblib (cloudpickle-compatible sklearn Pipeline)",
+    "warning": "Deserialising executes code. Load only artifacts you produced."
+  },
+  "dependencies": {
+    "python": "3.12.0",
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.2"
+  },
+  "contract": {
+    "n_features": 15,
+    "categorical": [
+      "job",
+      "marital",
+      "education",
+      "default",
+      "housing",
+      "loan",
+      "contact",
+      "month",
+      "day_of_week",
+      "poutcome"
+    ],
+    "numeric": [
+      "age",
+      "campaign",
+      "previous",
+      "pdays_since_contact"
+    ],
+    "binary": [
+      "was_contacted_before"
+    ],
+    "output": "P(subscribes) in [0, 1]; rank-calibrated only"
+  },
+  "integrity_check": {
+    "input_example": "exports/input_example.json",
+    "n_rows": 5,
+    "scores": [
+      0.463009,
+      0.436068,
+      0.456865,
+      0.417798,
+      0.520499
+    ]
+  }
+}
