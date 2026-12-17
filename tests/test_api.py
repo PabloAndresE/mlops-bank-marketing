@@ -216,3 +216,59 @@ def test_manifest_matches_served_model(client):
     assert health["model_version"] == manifest["model"]["version"]
     assert health["model_run_id"] == manifest["model"]["source_run_id"]
     assert health["artifact_sha256"] == manifest["artifact"]["sha256"]
+
+
+def test_input_example_is_strict_json():
+    """The documented request example must be parseable by a strict JSON reader.
+
+    pandas yields float('nan') for fields whose source value was 'unknown', and
+    json.dumps writes those as a bare NaN token, which the JSON grammar does not define.
+    Python reads it back without complaining, so the breakage is invisible locally -- but
+    HTTP clients refuse to send it, which makes the example unusable for the one thing it
+    exists for. The contract declares those fields nullable, so null is the right encoding.
+    """
+    raw = Path("exports/input_example.json").read_text(encoding="utf-8")
+
+    def reject(constant):
+        raise AssertionError(
+            f"input_example.json contains the non-standard JSON token {constant!r}; "
+            "nullable fields must be written as null"
+        )
+
+    json.loads(raw, parse_constant=reject)
+
+
+def test_input_example_can_actually_be_posted(client):
+    """Every row of the documented example must be accepted by the live service.
+
+    Catches the gap where the example and the schema drift apart: the example is what a
+    reader copies first, so if it does not round-trip, the contract is wrong somewhere.
+    """
+    rows = json.loads(Path("exports/input_example.json").read_text(encoding="utf-8"))
+    for i, row in enumerate(rows):
+        resp = client.post("/predict", json=row)
+        assert resp.status_code == 200, f"row {i}: HTTP {resp.status_code} {resp.text}"
+        body = resp.json()
+        assert 0.0 <= body["probability"] <= 1.0
+        assert body["decision"] in {"call", "skip"}
+
+
+def test_null_is_accepted_where_the_contract_says_nullable():
+    """'unknown' in the source becomes null on the wire, not a rejected value.
+
+    20.9% of `default` is 'unknown'. If the schema refused null, a fifth of real clients
+    could not be scored at all.
+    """
+    contract = json.loads(Path("service/contract.json").read_text(encoding="utf-8"))
+    nullable = [f for f, s in contract["categorical"].items() if s.get("nullable")]
+    assert nullable, "expected at least one nullable categorical in the contract"
+
+    rows = json.loads(Path("exports/input_example.json").read_text(encoding="utf-8"))
+    with TestClient(app) as c:
+        for field in nullable:
+            payload = dict(rows[0])
+            payload[field] = None
+            resp = c.post("/predict", json=payload)
+            assert resp.status_code == 200, (
+                f"{field}=null rejected with HTTP {resp.status_code}: {resp.text}"
+            )

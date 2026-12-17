@@ -19,6 +19,22 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+
+def _ssl_context():
+    """Prefer certifi's CA bundle when it is installed.
+
+    Standalone CPython builds ship without the system trust store, so a plain urlopen
+    against an https host fails with CERTIFICATE_VERIFY_FAILED on them. certifi comes in
+    transitively via requests (a dvc dependency), so this costs nothing to try.
+    """
+    import ssl
+
+    try:
+        import certifi
+    except ImportError:
+        return None
+    return ssl.create_default_context(cafile=certifi.where())
+
 URL = "https://archive.ics.uci.edu/static/public/222/bank+marketing.zip"
 RAW_DIR = Path("data/raw")
 ZIP_PATH = RAW_DIR / "bank+marketing.zip"
@@ -53,8 +69,23 @@ def main() -> None:
 
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     print(f"downloading {URL}")
-    with urllib.request.urlopen(URL, timeout=120) as resp, ZIP_PATH.open("wb") as out:
-        shutil.copyfileobj(resp, out)
+    try:
+        with urllib.request.urlopen(URL, timeout=120, context=_ssl_context()) as resp, (
+            ZIP_PATH.open("wb")
+        ) as out:
+            shutil.copyfileobj(resp, out)
+    except urllib.error.URLError as exc:
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            raise SystemExit(
+                "TLS verification failed while reaching archive.ics.uci.edu.\n"
+                "This usually means the interpreter running this stage has no CA bundle, "
+                "which happens when `dvc repro` is launched without the project's "
+                "environment active, so `python` resolves to a different interpreter.\n"
+                "Activate it first:\n"
+                "    source .venv/bin/activate && dvc repro\n"
+                f"\nUnderlying error: {exc}"
+            ) from exc
+        raise
 
     with zipfile.ZipFile(ZIP_PATH) as z:
         z.extractall(UNZIP_DIR)

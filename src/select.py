@@ -193,8 +193,16 @@ def main() -> None:
     (EXPORTS / "model_metadata.json").write_text(
         json.dumps(schema, indent=2), encoding="utf-8"
     )
+    # allow_nan=False: pandas hands back float('nan') for the columns whose source value
+    # was 'unknown', and json.dumps happily writes a bare NaN token, which is not JSON.
+    # Strict parsers and HTTP clients reject the file, so the documented request example
+    # could not actually be sent. null is what the contract declares for those fields.
+    sample_json = [
+        {k: (None if isinstance(v, float) and v != v else v) for k, v in row.items()}
+        for row in sample
+    ]
     (EXPORTS / "input_example.json").write_text(
-        json.dumps(sample, indent=2, default=str), encoding="utf-8"
+        json.dumps(sample_json, indent=2, default=str, allow_nan=False), encoding="utf-8"
     )
     table.to_csv(EXPORTS / "experiment_comparison.csv", index=False)
     print(f"wrote {EXPORTS}/ (joblib pipeline, metadata, input example, comparison)")
