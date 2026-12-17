@@ -23,11 +23,13 @@ $(RAW):
 	$(PY) -m src.fetch_data
 
 # 28 runs: 7 configurations x {temporal, random} x {full, nomacro}
+# The selection protocol first (random/full, as taught in the course), then the three
+# contrast arms that the comparison table and DECISIONS.md report against it.
 train: data
-	$(PY) -m src.train --split temporal
-	$(PY) -m src.train --split temporal --drop-macro
 	$(PY) -m src.train --split random
 	$(PY) -m src.train --split random --drop-macro
+	$(PY) -m src.train --split temporal
+	$(PY) -m src.train --split temporal --drop-macro
 
 select:
 	$(PY) -m src.select

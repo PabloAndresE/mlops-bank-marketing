@@ -3,29 +3,29 @@
   "version": 1,
   "alias": "champion",
   "model_uri": "models:/bank-marketing-propensity@champion",
-  "source_run_id": "33920cae87fb4fc5b0b50dccf9d5dedf",
-  "source_run_name": "rf_depth10__temporal__nomacro",
+  "source_run_id": "074cc9be0eeb400ea9c7f6f486bd78c2",
+  "source_run_name": "rf_depth20__random__full",
   "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
-  "split_strategy": "temporal",
-  "feature_regime": "nomacro",
+  "split_strategy": "random",
+  "feature_regime": "full",
   "primary_metric": "average_precision",
-  "selection_rule": "max val AP lift within temporal/nomacro",
+  "selection_rule": "max val AP lift within random/full",
   "validation_metrics": {
-    "ap_lift_over_prevalence": 2.1831500800645887,
-    "average_precision": 0.24450099018825203,
-    "roc_auc": 0.6695535158761359
+    "ap_lift_over_prevalence": 4.165469472977808,
+    "average_precision": 0.4862621387056952,
+    "roc_auc": 0.7921884661748999
   },
   "test_metrics": {
-    "average_precision": 0.4817311128798341,
-    "ap_lift_over_prevalence": 1.220013970965167,
-    "prevalence": 0.39485704618507866,
-    "roc_auc": 0.6130811341334083,
-    "f1": 0.5529986052998606,
-    "precision": 0.466196355085244,
-    "recall": 0.6795201371036846,
-    "recall_at_10pct": 0.12339331619537275,
-    "recall_at_20pct": 0.2480719794344473,
-    "brier": 0.2500121944028437
+    "average_precision": 0.4838682766517371,
+    "ap_lift_over_prevalence": 4.149473219034102,
+    "prevalence": 0.11660956731379267,
+    "roc_auc": 0.8046924404485222,
+    "f1": 0.5150136487716106,
+    "precision": 0.44253322908522286,
+    "recall": 0.6158868335146899,
+    "recall_at_10pct": 0.4602829162132753,
+    "recall_at_20pct": 0.6528835690968444,
+    "brier": 0.11961378369711402
   },
   "input_features": {
     "categorical": [
@@ -44,7 +44,12 @@
       "age",
       "campaign",
       "previous",
-      "pdays_since_contact"
+      "pdays_since_contact",
+      "emp.var.rate",
+      "cons.price.idx",
+      "cons.conf.idx",
+      "euribor3m",
+      "nr.employed"
     ],
     "binary": [
       "was_contacted_before"
@@ -65,6 +70,11 @@
     "campaign": "int64",
     "previous": "int64",
     "pdays_since_contact": "float64",
+    "emp.var.rate": "float64",
+    "cons.price.idx": "float64",
+    "cons.conf.idx": "float64",
+    "euribor3m": "float64",
+    "nr.employed": "float64",
     "was_contacted_before": "int64"
   },
   "categorical_levels": {

@@ -170,9 +170,10 @@ def predict(req: PredictRequest) -> PredictResponse:
     manifest = STATE["manifest"] or {}
     model_info = manifest.get("model", {})
 
-    # Column order matters to the ColumnTransformer; rebuild it from the contract rather
-    # than relying on dict insertion order surviving the round trip.
-    row = req.model_dump()
+    # by_alias=True restores the dotted source names (emp.var.rate, nr.employed, ...)
+    # that the fitted ColumnTransformer selects on. Dumping without it yields the Python
+    # identifiers and every macro column silently goes missing.
+    row = req.model_dump(by_alias=True)
     X = pd.DataFrame([row])
 
     try:

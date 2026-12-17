@@ -21,20 +21,25 @@ from mlflow.tracking import MlflowClient
 
 from . import data as D
 from . import metrics as M
-from .train import ARTIFACTS, EXPORTS, TRACKING_URI
+from .train import ARTIFACTS, EXPORTS, WRITE_TRACKING_URI
 
 EXPERIMENT = "bank_marketing_taller1"
 REGISTERED_NAME = "bank-marketing-propensity"
 
-# Fixed before looking at test: the candidate is chosen on VALIDATION only, under the
-# protocol we argued is the deployable one (temporal split, no macro features).
-SELECTION_SPLIT = "temporal"
-SELECTION_REGIME = "nomacro"
-SELECTION_METRIC = "metrics.val_ap_lift_over_prevalence"
+# Fixed before looking at test: the candidate is chosen on VALIDATION only, following the
+# protocol taught in the course -- stratified random split, all features except the leaky
+# `duration`, ranked by F1 at the 0.5 threshold.
+#
+# The temporal split and the PR-AUC lift remain computed and reported for every run as a
+# measured contrast (see the comparison table and DECISIONS.md), but they no longer decide
+# which model is registered.
+SELECTION_SPLIT = "random"
+SELECTION_REGIME = "full"
+SELECTION_METRIC = "metrics.val_f1"
 
 
 def fetch_runs() -> pd.DataFrame:
-    mlflow.set_tracking_uri(TRACKING_URI)
+    mlflow.set_tracking_uri(WRITE_TRACKING_URI)
     client = MlflowClient()
     exp = client.get_experiment_by_name(EXPERIMENT)
     if exp is None:
@@ -50,6 +55,7 @@ def fetch_runs() -> pd.DataFrame:
     keep = [
         "run_id", "tags.mlflow.runName", "params.split_strategy",
         "params.feature_regime", "params.model_family", "params.estimator_class",
+        "metrics.val_f1", "metrics.val_precision", "metrics.val_recall",
         "metrics.val_average_precision", "metrics.val_ap_lift_over_prevalence",
         "metrics.val_roc_auc", "metrics.val_recall_at_10pct", "metrics.val_brier",
         "metrics.overfit_gap_ap", "metrics.fit_seconds", "metrics.predict_seconds",
@@ -61,9 +67,12 @@ def fetch_runs() -> pd.DataFrame:
     return df
 
 
+SORT_KEY = SELECTION_METRIC.replace("metrics.", "")
+
+
 def comparison_table(df: pd.DataFrame) -> pd.DataFrame:
     return df.sort_values(
-        ["split_strategy", "feature_regime", "val_ap_lift_over_prevalence"],
+        ["split_strategy", "feature_regime", SORT_KEY],
         ascending=[True, True, False],
     ).reset_index(drop=True)
 
@@ -76,28 +85,36 @@ def select(df: pd.DataFrame) -> pd.Series:
     ]
     if pool.empty:
         raise RuntimeError("no candidate runs under the selection protocol")
-    return pool.sort_values("val_ap_lift_over_prevalence", ascending=False).iloc[0]
+    return pool.sort_values(SORT_KEY, ascending=False).iloc[0]
 
 
 def main() -> None:
-    mlflow.set_tracking_uri(TRACKING_URI)
+    mlflow.set_tracking_uri(WRITE_TRACKING_URI)
     runs = fetch_runs()
     table = comparison_table(runs)
     ARTIFACTS.mkdir(exist_ok=True)
     table.to_csv(ARTIFACTS / "comparison_all_runs.csv", index=False)
 
     print(f"{len(runs)} runs logged\n")
-    print(table[["run_name", "val_ap_lift_over_prevalence", "val_roc_auc",
-                 "val_recall_at_10pct", "overfit_gap_ap", "fit_seconds"]]
+    shown = ["run_name", "val_f1", "val_precision", "val_recall", "val_roc_auc",
+             "val_ap_lift_over_prevalence", "overfit_gap_ap", "fit_seconds"]
+    print(table[[c for c in shown if c in table.columns]]
           .to_string(index=False, float_format=lambda v: f"{v:.4f}"))
 
     best = select(runs)
     print(f"\nSELECTED: {best.run_name}  (run_id={best.run_id})")
 
     # --- retrieval: load the logged pipeline, do not refit -----------------------
-    model_uri = f"runs:/{best.run_id}/pipeline"
+    # Written by train.py: `models:/m-<id>` under MLflow 3.x. Falling back to the legacy
+    # `runs:/<id>/pipeline` keeps older runs loadable.
+    client = MlflowClient()
+    model_uri = client.get_run(best.run_id).data.tags.get(
+        "logged_model_uri", f"runs:/{best.run_id}/pipeline"
+    )
     pipe = mlflow.sklearn.load_model(model_uri)
 
+    # "full" keeps the macro features (euribor3m, nr.employed, ...). `duration` is dropped
+    # in every regime: it is only known after the call ends, so using it would be leakage.
     drop_macro = SELECTION_REGIME == "nomacro"
     _, _, test, meta = D.build(strategy=SELECTION_SPLIT)
     X_te, y_te = D.xy(test, drop_macro=drop_macro)

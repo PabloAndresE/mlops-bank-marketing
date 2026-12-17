@@ -35,26 +35,40 @@ EXPORTS = Path("exports")
 # same code logs there instead. Falls back to a local sqlite backend so the repo is
 # runnable with no server up.
 #
-# The second fallback matters for anyone who only clones the repo: `mlruns.db` is the live
-# backend and is gitignored, so on a fresh clone it does not exist and the registry looks
-# empty. `mlflow_tracking.db` is the committed portable copy, and resolving to it lets
-# `models:/bank-marketing-propensity@champion` be looked up without retraining.
-def _default_tracking_uri() -> str:
+# Writing and reading resolve differently, and conflating them corrupts the committed
+# record: with the fallback applied to training, deleting mlruns.db for a clean re-run
+# made the sweep write INTO mlflow_tracking.db, interleaving new runs with the committed
+# ones. The portable copy is a read-only artifact; training always writes to the live
+# backend.
+WRITE_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlruns.db")
+
+
+def _read_tracking_uri() -> str:
+    """Where to READ the registry from.
+
+    On a fresh clone `mlruns.db` is gitignored and absent, so the registry looks empty.
+    `mlflow_tracking.db` is the committed portable copy, and resolving to it lets
+    `models:/bank-marketing-propensity@champion` be looked up without retraining.
+    """
+    env = os.getenv("MLFLOW_TRACKING_URI")
+    if env:
+        return env
     if Path("mlruns.db").exists():
         return "sqlite:///mlruns.db"
     if Path("mlflow_tracking.db").exists():
         return "sqlite:///mlflow_tracking.db"
-    return "sqlite:///mlruns.db"  # will be created by the first training run
+    return "sqlite:///mlruns.db"
 
 
-TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", _default_tracking_uri())
+# Kept as the module-level name the read-side modules import.
+TRACKING_URI = _read_tracking_uri()
 
 
 def run_all(
     split_strategy: str, seed: int, experiment: str, drop_macro: bool = False
 ) -> pd.DataFrame:
     regime = "nomacro" if drop_macro else "full"
-    mlflow.set_tracking_uri(TRACKING_URI)
+    mlflow.set_tracking_uri(WRITE_TRACKING_URI)
     mlflow.set_experiment(experiment)
 
     session_id = uuid.uuid4().hex
@@ -204,7 +218,7 @@ def _run_candidates(
             # what the week-2 FastAPI service will read its request schema from.
             input_example = X_va.head(5)
             signature = infer_signature(input_example, pipe.predict_proba(input_example))
-            mlflow.sklearn.log_model(
+            model_info = mlflow.sklearn.log_model(
                 pipe,
                 name="pipeline",
                 signature=signature,
@@ -216,6 +230,12 @@ def _run_candidates(
                 # It can execute code on load, so only load artifacts you produced.
                 serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,
             )
+            # In MLflow 3.x, `name=` registers a *logged model* addressed as
+            # `models:/m-<id>`; it is NOT an artifact under `runs:/<run_id>/pipeline`,
+            # and loading from that older URI raises "No such artifact: 'MLmodel'".
+            # Recording the real URI on the run keeps selection independent of which
+            # convention the installed MLflow uses.
+            mlflow.set_tag("logged_model_uri", model_info.model_uri)
 
             rows.append(
                 {
@@ -240,7 +260,7 @@ def _run_candidates(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--split", default="temporal", choices=["temporal", "random"])
+    ap.add_argument("--split", default="random", choices=["random", "temporal"])
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--experiment", default="bank_marketing_taller1")
     ap.add_argument(

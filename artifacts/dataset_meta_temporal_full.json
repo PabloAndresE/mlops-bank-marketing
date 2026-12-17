@@ -7,10 +7,10 @@
   "n_duplicates_dropped": 1784,
   "positive_rate": 0.11668866104963962,
   "split_strategy": "temporal",
-  "n_train": 27582,
-  "n_val": 5911,
-  "n_test": 5911,
-  "train_positive_rate": 0.05808135740700457,
-  "val_positive_rate": 0.11199458636440535,
-  "test_positive_rate": 0.39485704618507866
+  "n_train": 23642,
+  "n_val": 7881,
+  "n_test": 7881,
+  "train_positive_rate": 0.05029185348109297,
+  "val_positive_rate": 0.11356426849384596,
+  "test_positive_rate": 0.3189950513894176
 }

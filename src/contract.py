@@ -33,7 +33,10 @@ ARTIFACT = EXPORTS / "bank_marketing_pipeline.joblib"
 def build() -> dict:
     raw = D.load_raw()
     df, _ = D.clean(raw)
-    cat_cols, num_cols, bin_cols = D.feature_sets(drop_macro=True)
+    # The selected model uses the "full" regime, so the macro indicators are part of the
+    # request contract. Their source names contain dots, which are not valid Python
+    # identifiers -- the API exposes them under those exact names via Pydantic aliases.
+    cat_cols, num_cols, bin_cols = D.feature_sets(drop_macro=False)
 
     # Levels the fitted encoder actually knows, for documentation. Anything outside this
     # set is accepted by the API and routed to the encoder's infrequent bucket.
@@ -66,6 +69,7 @@ def build() -> dict:
             "observed_min": float(s.min()),
             "observed_max": float(s.max()),
             "nullable": bool(df[col].isna().any()),
+            "python_name": col.replace(".", "_"),
         }
 
     return {

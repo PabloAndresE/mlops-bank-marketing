@@ -39,6 +39,7 @@ class PredictRequest(BaseModel):
 
     model_config = ConfigDict(
         extra="forbid",  # a typo'd field name is an error, not a silently ignored key
+        populate_by_name=True,  # accept either the dotted source name or the python one
         json_schema_extra={
             "examples": [
                 {
@@ -48,6 +49,9 @@ class PredictRequest(BaseModel):
                     "month": "may", "day_of_week": "mon", "poutcome": "nonexistent",
                     "age": 41, "campaign": 2, "previous": 0,
                     "pdays_since_contact": None, "was_contacted_before": 0,
+                    "emp.var.rate": 1.1, "cons.price.idx": 93.994,
+                    "cons.conf.idx": -36.4, "euribor3m": 4.857,
+                    "nr.employed": 5191.0,
                 }
             ]
         },
@@ -75,6 +79,31 @@ class PredictRequest(BaseModel):
     )
     was_contacted_before: int = Field(
         ..., ge=0, le=1, description="1 if contacted in a previous campaign, else 0."
+    )
+
+    # Macroeconomic context of the contact month. The selected model is trained under the
+    # "full" regime, so these are required. Their source names contain dots and cannot be
+    # Python identifiers, hence the aliases; `populate_by_name` accepts either spelling.
+    # Bounds are the observed range widened slightly -- these are published series, so a
+    # value far outside it means the caller is sending something other than this indicator.
+    emp_var_rate: float = Field(
+        ..., alias="emp.var.rate", ge=-5.0, le=5.0,
+        description="Employment variation rate, quarterly.",
+    )
+    cons_price_idx: float = Field(
+        ..., alias="cons.price.idx", ge=85.0, le=100.0,
+        description="Consumer price index, monthly.",
+    )
+    cons_conf_idx: float = Field(
+        ..., alias="cons.conf.idx", ge=-60.0, le=0.0,
+        description="Consumer confidence index, monthly.",
+    )
+    euribor3m: float = Field(
+        ..., ge=0.0, le=10.0, description="Euribor 3-month rate, daily.",
+    )
+    nr_employed: float = Field(
+        ..., alias="nr.employed", ge=4000.0, le=6000.0,
+        description="Number of employees, quarterly (thousands).",
     )
 
     @model_validator(mode="after")

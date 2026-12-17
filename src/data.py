@@ -125,22 +125,30 @@ def clean(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     return df, n_dropped
 
 
+# 60/20/20, the proportions used in the course notebooks. The earlier 70/15/15 is kept
+# reachable through `ratios` so the pre-registered temporal analysis still reproduces.
+COURSE_RATIOS = (0.60, 0.20, 0.20)
+
+
 def split(
-    df: pd.DataFrame, strategy: str = "temporal", seed: int = 42
+    df: pd.DataFrame,
+    strategy: str = "random",
+    seed: int = 42,
+    ratios: tuple[float, float, float] = COURSE_RATIOS,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """70/15/15 split.
+    """Split into train/validation/test.
 
-    `temporal`: the source file is ordered chronologically (verified: month blocks run
-    may->dec 2008, then 2009, then 2010, and nr.employed decreases monotonically). Cutting
-    by position reproduces the deployment regime, where you train on the past and score
-    the future.
+    `random`: stratified shuffle, the protocol taught in the course. This is the default
+    and the one the selected model is chosen under.
 
-    `random`: stratified shuffle. Kept only as a leakage contrast — the macro features
-    (euribor3m, nr.employed) encode the calendar, so a random split lets the model see the
-    same period on both sides of the split.
+    `temporal`: cut by position. The source file is ordered chronologically (verified:
+    month blocks run may->dec 2008, then 2009, then 2010, and nr.employed decreases
+    monotonically), so this reproduces the deployment regime of training on the past and
+    scoring the future. Retained as the measured contrast, not as the selection protocol.
     """
+    train_frac, val_frac, _ = ratios
     n = len(df)
-    i_train, i_val = int(0.70 * n), int(0.85 * n)
+    i_train, i_val = int(train_frac * n), int((train_frac + val_frac) * n)
 
     if strategy == "temporal":
         return (
@@ -152,16 +160,18 @@ def split(
         from sklearn.model_selection import train_test_split
 
         train, rest = train_test_split(
-            df, train_size=0.70, random_state=seed, stratify=df[TARGET]
+            df, train_size=train_frac, random_state=seed, stratify=df[TARGET]
         )
+        # val_frac and test_frac are shares of the whole, so rescale against what is left.
+        val_share = val_frac / (1.0 - train_frac)
         val, test = train_test_split(
-            rest, train_size=0.50, random_state=seed, stratify=rest[TARGET]
+            rest, train_size=val_share, random_state=seed, stratify=rest[TARGET]
         )
         return train.copy(), val.copy(), test.copy()
     raise ValueError(f"unknown split strategy: {strategy!r}")
 
 
-def build(strategy: str = "temporal", seed: int = 42):
+def build(strategy: str = "random", seed: int = 42):
     """Return (train, val, test, meta) ready for the pipeline."""
     raw = load_raw()
     df, n_dropped = clean(raw)

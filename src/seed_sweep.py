@@ -22,7 +22,7 @@ import pandas as pd
 from . import data as D
 from . import metrics as M
 from .pipeline import build_pipeline, model_zoo
-from .train import ARTIFACTS, TRACKING_URI
+from .train import ARTIFACTS, WRITE_TRACKING_URI
 
 EXPERIMENT = "bank_marketing_taller1_seeds"
 SPLIT = "temporal"
@@ -34,7 +34,7 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44, 45, 46])
     args = ap.parse_args()
 
-    mlflow.set_tracking_uri(TRACKING_URI)
+    mlflow.set_tracking_uri(WRITE_TRACKING_URI)
     mlflow.set_experiment(EXPERIMENT)
 
     # The temporal split is deterministic (by position), so it does not move with the
