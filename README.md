@@ -435,6 +435,28 @@ make docker-run      # la ejecuta y espera el healthcheck
 make docker-verify   # regenera la evidencia desde respuestas reales del contenedor
 ```
 
+Los targets anteriores envuelven estos comandos, por si se prefiere ejecutarlos directo:
+
+```bash
+# construcción
+docker build -t bank-marketing-api:1.0.0 -t bank-marketing-api:latest .
+
+# ejecución
+docker run -d --name bm-api -p 8000:8000 bank-marketing-api:1.0.0
+
+# comprobación
+curl -s http://127.0.0.1:8000/health
+curl -s -X POST http://127.0.0.1:8000/predict \
+  -H 'Content-Type: application/json' \
+  -d '{"job":"technician","marital":"married","education":"professional.course",
+       "default":"no","housing":"yes","loan":"no","contact":"cellular","month":"may",
+       "day_of_week":"mon","poutcome":"nonexistent","age":41,"campaign":2,"previous":0,
+       "pdays_since_contact":null,"was_contacted_before":0}'
+
+# limpieza
+docker rm -f bm-api
+```
+
 Dependencias fijadas en `requirements-service.txt`, sin mlflow ni matplotlib ni pytest en
 la imagen de runtime. Las cuatro versiones científicas deben coincidir con el manifiesto, y
 el servicio lo comprueba al arrancar. Corre como usuario no root, y el `HEALTHCHECK` exige
@@ -482,6 +504,12 @@ y anonimizado (ver [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md)).
 
 ```bash
 make test   # 45 pruebas
+```
+
+Auditoría del repositorio contra cada requisito literal del enunciado:
+
+```bash
+python scripts/audit_taller2.py   # 38/38
 ```
 
 29 pruebas de API más las 11 del pipeline. Las de entradas inválidas son el núcleo:
