@@ -1,7 +1,18 @@
 # Data
 data/
 mlruns.db
-mlruns/
+# Git cannot re-include a file whose parent directory is excluded, so the tree is opened
+# level by level down to the one model that must ship.
+mlruns/*
+!mlruns/1/
+mlruns/1/*
+!mlruns/1/models/
+mlruns/1/models/*
+# The registered champion's artifacts: 7.5 MB of a 965 MB tree. Without them
+# `models:/bank-marketing-propensity@champion` cannot be resolved from a clone and
+# `make verify-recovered` fails for everyone but me -- a deliverable lost to a wildcard.
+!mlruns/1/models/m-48599f4a197c431bbea7a9e70d0f26f6/
+!mlruns/1/models/m-48599f4a197c431bbea7a9e70d0f26f6/**
 mlartifacts/
 artifacts/*/
 # ...but keep the final evaluation figures: they are the report's evidence.
@@ -11,6 +22,8 @@ artifacts/*/
 # ...except the exported pipeline: it is a named deliverable ("pipeline exportado") and
 # at 7.9 MB it is well inside GitHub's limits. `make select` regenerates it from MLflow.
 !exports/bank_marketing_pipeline.joblib
+# ...and the registered model's pickle, for the same reason (*.pkl above would catch it).
+!mlruns/1/models/m-48599f4a197c431bbea7a9e70d0f26f6/artifacts/model.pkl
 
 # Python
 .venv/

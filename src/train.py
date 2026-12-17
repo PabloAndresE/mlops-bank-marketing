@@ -34,7 +34,20 @@ EXPORTS = Path("exports")
 # Follows the course convention: point MLFLOW_TRACKING_URI at a shared server and the
 # same code logs there instead. Falls back to a local sqlite backend so the repo is
 # runnable with no server up.
-TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlruns.db")
+#
+# The second fallback matters for anyone who only clones the repo: `mlruns.db` is the live
+# backend and is gitignored, so on a fresh clone it does not exist and the registry looks
+# empty. `mlflow_tracking.db` is the committed portable copy, and resolving to it lets
+# `models:/bank-marketing-propensity@champion` be looked up without retraining.
+def _default_tracking_uri() -> str:
+    if Path("mlruns.db").exists():
+        return "sqlite:///mlruns.db"
+    if Path("mlflow_tracking.db").exists():
+        return "sqlite:///mlflow_tracking.db"
+    return "sqlite:///mlruns.db"  # will be created by the first training run
+
+
+TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", _default_tracking_uri())
 
 
 def run_all(
