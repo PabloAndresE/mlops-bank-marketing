@@ -335,6 +335,134 @@ Tres desviaciones deliberadas, con sus razones:
 | Métrica de ordenamiento | `val_f1` desde `predict()` con umbral 0.5 | `val_ap_lift_over_prevalence` desde `predict_proba` | F1 con umbral fijo es razonable con la prevalencia de 21.2% de los notebooks (verificado re-ejecutando su generador con `SEED=42`), donde 0.5 cae cerca de un punto de operación sensato. Acá la prevalencia es 11.7% global, 5.8% en el train temporal y 39.5% en test, así que F1 mediría sobre todo dónde quedó el umbral y no la calidad del ordenamiento. `val_f1` igual se registra en cada run, así que el orden de los notebooks es reproducible desde estos runs. |
 | Baseline | ninguno | `DummyClassifier(strategy="prior")` en cada sweep | Sin él no hay forma de distinguir un lift de 1.14× (`hgb_lr0.03_deep` temporal) de un modelo que funciona. Ese run está apenas por encima del prior y se habría leído como un resultado legítimo. |
 
+---
+
+# Taller 2 — Servicio de inferencia versionado y contenedorizado
+
+Convierte el pipeline seleccionado en un servicio FastAPI reproducible, con linaje
+verificable y ejecutable en Docker. Continúa el mismo proyecto: el modelo que sirve la API
+es el candidato del Taller 1, en el mismo repositorio y la misma historia de commits.
+
+## Versionamiento de datos y código
+
+El dataset se versiona con **DVC** como stage de pipeline, no como archivo suelto:
+
+```bash
+dvc repro          # descarga desde UCI y verifica el SHA-256
+dvc push / dvc pull
+```
+
+`dvc.lock` está versionado en git y fija el hash del contenido. `src/fetch_data.py` compara
+el SHA-256 contra el valor con el que se calculó cada métrica reportada, así que si UCI
+republica el archivo el stage falla en vez de reentrenar sobre bytes distintos.
+
+| | |
+|---|---|
+| Commit del modelo | `2ac9651` (registrado en `release_manifest.json`) |
+| SHA-256 del dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
+| MD5 en `dvc.lock` | `f6cb2c1256ffe2836b36df321f46e92c` |
+
+**Procedimiento de recuperación**, verificado borrando el archivo y restaurándolo:
+
+```bash
+dvc pull    # desde el store configurado, o
+dvc repro   # reconstruye desde la fuente pública y vuelve a verificar el hash
+```
+
+## Modelo y linaje
+
+`release_manifest.json` fija versión del registry, run de origen, métricas de validación y
+test, hash del dataset, commit de git, versiones de dependencias y el SHA-256 del artefacto.
+
+```bash
+make release   # genera el manifiesto
+make verify    # verifica integridad
+```
+
+La verificación es doble, porque un hash prueba que los bytes están intactos pero no que
+sigan comportándose igual:
+
+```
+artifact sha256 : 498e90ac36264f1a2e620249d15eda50... OK
+control scores  : [0.463009, 0.436068, 0.456865, 0.417798, 0.520499] OK
+dependencies    : 4 pinned, all match
+INTEGRITY CHECK PASSED
+```
+
+También reporta **deriva de dependencias**: un salto de versión de scikit-learn puede cambiar
+las predicciones sin tocar el artefacto.
+
+## API y contrato
+
+```bash
+make serve     # uvicorn local en :8000, docs en /docs
+```
+
+| endpoint | qué hace |
+|---|---|
+| `GET /health` | Liveness **y** procedencia: versión, run, hash del artefacto y del dataset, commit, e `integrity_verified` |
+| `POST /predict` | Puntúa un registro y devuelve el score junto con la versión del modelo |
+
+El esquema Pydantic cubre las 15 variables con dominios explícitos, rangos y una regla
+cruzada: `was_contacted_before=0` obliga a `pdays_since_contact=null`, porque son un par
+decodificado del centinela `pdays=999` y la contradicción no debe llegar al imputador.
+`extra="forbid"` hace que un campo mal escrito sea un 422 y no una clave ignorada en
+silencio.
+
+**El contrato se deriva del dominio completo del dataset, no de una partición.**
+`artifacts/serving_schema.json` del Taller 1 construyó `categorical_levels` desde el test,
+que solo contiene `default="no"` — un esquema así habría rechazado `default="yes"`, valor con
+el que el modelo fue entrenado. A la inversa, el training temporal no contiene `month="sep"`.
+`service/contract.json` registra ambos casos y la API acepta niveles legítimos que el encoder
+no vio, enviándolos a su bucket `infrequent`.
+
+Cada respuesta incluye un `calibration_warning`: el score es un ordenamiento, no una
+probabilidad.
+
+## Docker
+
+```bash
+make docker-build    # construye la imagen
+make docker-run      # la ejecuta y espera el healthcheck
+make docker-verify   # regenera la evidencia desde respuestas reales del contenedor
+```
+
+Dependencias fijadas en `requirements-service.txt`, sin mlflow ni matplotlib ni pytest en
+la imagen de runtime. Las cuatro versiones científicas deben coincidir con el manifiesto, y
+el servicio lo comprueba al arrancar. Corre como usuario no root, y el `HEALTHCHECK` exige
+`integrity_verified`, de modo que un artefacto alterado aparece como contenedor *unhealthy*,
+no solo como proceso vivo.
+
+Evidencia completa en [`reports/EVIDENCIA_INFERENCIA.md`](reports/EVIDENCIA_INFERENCIA.md):
+
+```
+local      : 0.454354
+contenedor : 0.454354
+coinciden  : True
+```
+
+Que el mismo registro dé el mismo score dentro y fuera del contenedor es lo que demuestra
+que los pins reproducen el entorno del manifiesto.
+
+## Pruebas y gobernanza
+
+```bash
+make test   # 40 pruebas
+```
+
+29 pruebas de API más las 11 del pipeline. Las de entradas inválidas son el núcleo:
+categorías inexistentes, numéricos fuera de rango, campos faltantes, tipos incorrectos,
+campos desconocidos, cuerpos malformados e historial de contacto contradictorio, todos 422.
+`test_schema_matches_contract` detecta la deriva entre el esquema Pydantic y el contrato.
+
+- **Ficha del modelo:** [`MODEL_CARD.md`](MODEL_CARD.md) — usos previstos y prohibidos,
+  limitaciones, riesgos de discriminación (usa `age`, `job`, `education`, `marital`) y la
+  omisión conocida de auditoría de sesgo.
+- **Uso de IA:** [`USO_IA.md`](USO_IA.md) — declaración que el enunciado pide, incluidos los
+  seis errores del modelo que la verificación detectó.
+
+---
+
 ## Reproducir
 
 ```bash
