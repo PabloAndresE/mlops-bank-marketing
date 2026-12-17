@@ -18,3 +18,5 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 .DS_Store
+# DVC local cache remote (binary; `dvc repro` rebuilds the data from source)
+/.dvc-storage

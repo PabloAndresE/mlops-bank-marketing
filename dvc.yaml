@@ -1,0 +1,13 @@
+stages:
+  fetch_data:
+    cmd: python -m src.fetch_data
+    deps:
+      - src/fetch_data.py
+    outs:
+      - data/raw/unzipped/ba/bank-additional/bank-additional-full.csv:
+          # Cached by DVC; the hash lands in dvc.lock, which IS versioned in git.
+          # That is what pins the exact bytes every reported metric came from.
+          cache: true
+    desc: >
+      Download the UCI Bank Marketing dataset and verify its SHA-256 against the value
+      every reported metric was computed on. Fails loudly if upstream republishes.

@@ -1,0 +1,14 @@
+schema: '2.0'
+stages:
+  fetch_data:
+    cmd: python -m src.fetch_data
+    deps:
+    - path: src/fetch_data.py
+      hash: md5
+      md5: 95b6638f13c9ca4c469a2aaaf9f38f7c
+      size: 2592
+    outs:
+    - path: data/raw/unzipped/ba/bank-additional/bank-additional-full.csv
+      hash: md5
+      md5: f6cb2c1256ffe2836b36df321f46e92c
+      size: 5834924
