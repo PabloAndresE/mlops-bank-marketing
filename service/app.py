@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import joblib
+import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, status
 
@@ -174,7 +175,13 @@ def predict(req: PredictRequest) -> PredictResponse:
     # that the fitted ColumnTransformer selects on. Dumping without it yields the Python
     # identifiers and every macro column silently goes missing.
     row = req.model_dump(by_alias=True)
-    X = pd.DataFrame([row])
+    # None -> np.nan before the frame is built. A one-row DataFrame keeps None as an object
+    # literal, and SimpleImputer only recognises np.nan as missing, so the pipeline would
+    # score a null field as an unseen category instead of imputing it. The same payload
+    # inside a multi-row frame gets coerced to nan by pandas and scores differently -- the
+    # score would depend on batch shape, which is indefensible for a service that always
+    # sends one row.
+    X = pd.DataFrame([{k: (np.nan if v is None else v) for k, v in row.items()}])
 
     try:
         proba = float(STATE["model"].predict_proba(X)[:, 1][0])

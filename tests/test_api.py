@@ -210,6 +210,30 @@ def test_schema_matches_contract():
         )
 
 
+def test_service_reproduces_the_manifest_control_scores(client):
+    """The served score must equal the manifest's control score, row for row.
+
+    This is the check that catches representation drift between the offline artifact and
+    the online path. It found a real one: a null field arrives as None, and a one-row
+    DataFrame keeps None as an object literal, which SimpleImputer does not treat as
+    missing -- so the service scored row 0 as 0.258489 while the manifest recorded
+    0.250462 for the same input. Same model, same bytes, different answer, purely because
+    of how the frame was built.
+    """
+    manifest = json.loads(Path("release_manifest.json").read_text(encoding="utf-8"))
+    expected = manifest["integrity_check"]["scores"]
+    rows = json.loads(Path("exports/input_example.json").read_text(encoding="utf-8"))
+    assert len(rows) == len(expected)
+
+    for i, (row, want) in enumerate(zip(rows, expected)):
+        resp = client.post("/predict", json=row)
+        assert resp.status_code == 200, f"row {i}: {resp.text}"
+        got = resp.json()["probability"]
+        assert got == pytest.approx(want, abs=1e-6), (
+            f"row {i}: service returned {got}, manifest control score is {want}"
+        )
+
+
 def test_manifest_matches_served_model(client):
     manifest = json.loads(Path("release_manifest.json").read_text(encoding="utf-8"))
     health = client.get("/health").json()
