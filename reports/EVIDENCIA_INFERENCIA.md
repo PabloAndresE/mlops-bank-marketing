@@ -1,8 +1,8 @@
 # Evidencia de inferencia — local y en contenedor
 
-Generado: 2026-12-17T12:06:08+00:00
+Generado: 2026-12-17T18:36:08+00:00
 
-- Imagen: `bank-marketing-api:1.0.0` (731MB)
+- Imagen: `bank-marketing-api:1.0.0` (803MB)
 - Usuario del contenedor: `appuser` (no root)
 - Healthcheck de Docker: `healthy`
 
@@ -14,11 +14,11 @@ Generado: 2026-12-17T12:06:08+00:00
   "model_loaded": true,
   "model_name": "bank-marketing-propensity",
   "model_version": 1,
-  "model_run_id": "33920cae87fb4fc5b0b50dccf9d5dedf",
-  "artifact_sha256": "498e90ac36264f1a2e620249d15eda50b42b92b7a36c0c85d08fb7c4b8f7b9f3",
+  "model_run_id": "074cc9be0eeb400ea9c7f6f486bd78c2",
+  "artifact_sha256": "decd60ae72483307203fd12d36e2c7803d204889457efd2e40f7ea691fe57d9b",
   "integrity_verified": true,
   "dataset_sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
-  "git_commit": "2ac9651",
+  "git_commit": "071bf2e",
   "detail": null
 }
 ```
@@ -29,12 +29,12 @@ HTTP 200
 
 ```json
 {
-  "probability": 0.454354,
+  "probability": 0.217653,
   "decision": "skip",
   "threshold": 0.5,
   "model_name": "bank-marketing-propensity",
   "model_version": 1,
-  "model_run_id": "33920cae87fb4fc5b0b50dccf9d5dedf",
+  "model_run_id": "074cc9be0eeb400ea9c7f6f486bd78c2",
   "calibration_warning": "Score is rank-calibrated only; do not read it as a probability of subscription."
 }
 ```
@@ -50,6 +50,7 @@ Todas deben ser rechazadas con 422 antes de llegar al modelo.
 | historial contradictorio | `was_contacted_before=0`, `pdays_since_contact=6.0` | **422** |
 | campo desconocido | `agee=41` | **422** |
 | tipo incorrecto | `age='cuarenta'` | **422** |
+| macro fuera de rango | `nr.employed=99999` | **422** |
 | falta campo obligatorio | falta `age` | **422** |
 
 ## Equivalencia local vs contenedor
@@ -57,8 +58,8 @@ Todas deben ser rechazadas con 422 antes de llegar al modelo.
 El mismo registro puntuado con el pipeline exportado en local y por el contenedor devuelve el mismo score, lo que confirma que las versiones fijadas en `requirements-service.txt` reproducen el entorno del manifiesto.
 
 ```
-local      : 0.454354
-contenedor : 0.454354
+local      : 0.217653
+contenedor : 0.217653
 coinciden  : True
 ```
 
@@ -70,5 +71,5 @@ docker run -d --name bm-api -p 8000:8000 bank-marketing-api:1.0.0
 curl -s http://127.0.0.1:8000/health
 curl -s -X POST http://127.0.0.1:8000/predict \
   -H 'Content-Type: application/json' \
-  -d '{"job": "technician", "marital": "married", "education": "professional.course", "default": "no", "housing": "yes", "loan": "no", "contact": "cellular", "month": "may", "day_of_week": "mon", "poutcome": "nonexistent", "age": 41, "campaign": 2, "previous": 0, "pdays_since_contact": null, "was_contacted_before": 0}'
+  -d '{"job": "technician", "marital": "married", "education": "professional.course", "default": "no", "housing": "yes", "loan": "no", "contact": "cellular", "month": "may", "day_of_week": "mon", "poutcome": "nonexistent", "age": 41, "campaign": 2, "previous": 0, "pdays_since_contact": null, "was_contacted_before": 0, "emp.var.rate": 1.1, "cons.price.idx": 93.994, "cons.conf.idx": -36.4, "euribor3m": 4.857, "nr.employed": 5191.0}'
 ```

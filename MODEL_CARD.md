@@ -4,8 +4,9 @@
 |---|---|
 | **Nombre registrado** | `bank-marketing-propensity` |
 | **Versión / alias** | v1 / `champion` |
-| **Run de origen** | `33920cae87fb4fc5b0b50dccf9d5dedf` (`rf_depth10__temporal__nomacro`) |
-| **Algoritmo** | `RandomForestClassifier` (400 árboles, `max_depth=10`, `min_samples_leaf=20`, `class_weight="balanced_subsample"`) |
+| **Run de origen** | `074cc9be0eeb400ea9c7f6f486bd78c2` (`rf_depth20__random__full`) |
+| **Algoritmo** | `RandomForestClassifier` (400 árboles, `max_depth=20`, `min_samples_leaf=20`, `class_weight="balanced_subsample"`) |
+| **Protocolo de selección** | Split aleatorio estratificado 60/20/20, ranking por F1 de validación @ 0.5 |
 | **Tarea** | Clasificación binaria: probabilidad de que un cliente contactado contrate un depósito a plazo |
 | **Dataset** | UCI Bank Marketing, SHA-256 `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | **Licencia del dataset** | CC BY 4.0 (Moro, Rita & Cortez, 2014) |
@@ -20,54 +21,59 @@ llamar primero, no cuánto vale cada cliente.
 
 **Para qué NO sirve.**
 
-- **No es una probabilidad.** El modelo se entrenó con `class_weight="balanced_subsample"`,
-  que distorsiona los niveles de probabilidad a propósito. El Brier score en test es 0.250.
-  Un score de 0.46 no significa "46% de probabilidad de contratar".
+- **No es una probabilidad calibrada.** El modelo se entrenó con
+  `class_weight="balanced_subsample"`, que distorsiona los niveles a propósito.
 - **No sirve para decidir sobre una persona individual.** El desempeño sostiene una
   priorización agregada, no un juicio caso por caso.
 - **No sirve para negar un producto, fijar precios ni evaluar riesgo crediticio.** Nunca se
   evaluó para eso y usa variables sensibles que lo harían indefendible.
 - **No sirve fuera del contexto de una campaña telefónica bancaria portuguesa 2008–2010.**
+- **No sirve para predecir un período futuro distinto al de entrenamiento.** Ver la primera
+  limitación: está medido y el desempeño cae a menos de la mitad.
 
 ## Desempeño
 
-Métrica principal: *average precision* reportada como **lift sobre la prevalencia**. La
-exactitud está descartada porque predecir siempre "no" da 88.3%.
+Métrica de selección: **F1 en validación** al umbral 0.5, siguiendo el protocolo del curso.
+Se reporta junto a la *average precision* como lift sobre la prevalencia, porque F1 depende
+del umbral elegido y de la prevalencia del conjunto.
 
 | métrica | validación | **test reservado** |
 |---|---|---|
-| prevalencia | 0.112 | 0.395 |
-| lift de AP sobre prevalencia | 2.183 | **1.220** |
-| ROC-AUC | 0.670 | **0.613** |
-| recall con presupuesto 10% | 0.284 | **0.123** |
-| F1 @ 0.5 | — | 0.553 |
-| Brier | — | 0.250 |
+| prevalencia | 0.1167 | 0.1166 |
+| **F1 @ 0.5** | **0.5028** | **0.5150** |
+| precisión | 0.4361 | 0.4425 |
+| recall | 0.5935 | 0.6159 |
+| ROC-AUC | 0.7922 | 0.8047 |
+| AP como lift sobre prevalencia | 4.1655 | 4.1495 |
+| recall con presupuesto 10% | 0.4598 | 0.4603 |
+| Brier | 0.1190 | 0.1196 |
 
-Replicado sobre 5 semillas en validación: 2.1845 ± 0.0160.
-
-**Lectura honesta de estos números.** Con un presupuesto de llamadas del 10%, el modelo
-captura 12.3% de los suscriptores contra 10% que capturaría llamar al azar. Es una mejora
-de 1.23×, pequeña. La decisión de usarlo o no debería compararse contra el costo de
-mantenerlo, no solo contra el azar.
+**Lectura.** Con un presupuesto de llamadas del 10%, el modelo captura el 46.0% de los
+suscriptores contra el 10% que capturaría llamar al azar: una mejora de 4.6×. Validación y
+test coinciden estrechamente, que es lo esperable bajo un split aleatorio y no evidencia
+adicional de generalización.
 
 ## Limitaciones
 
-1. **El modelo no transfiere al período de evaluación.** Entrenado con datos de 2008–2009
-   y evaluado en 2010, donde la tasa de contratación pasa de 5.8% a 39.5%. No es una
-   muestra más difícil: es otro régimen de campaña. El lift cae de 2.18× a 1.22×.
-2. **El umbral 0.5 no es transferible.** En test el modelo predice "sí" para el 58% de los
-   casos porque se ajustó donde la tasa base era 5.8%. Cualquier despliegue debe recalibrar
-   el umbral contra su propia tasa base.
-3. **Se excluyeron las variables macroeconómicas** (`euribor3m`, `nr.employed`, etc.) porque
-   codifican el calendario y obligan al modelo a extrapolar fuera del rango visto. Incluirlas
-   mejora el desempeño aparente bajo un split aleatorio y lo empeora bajo uno temporal.
+1. **Este número no sobrevive a un cambio de período, y está medido.** Bajo split aleatorio
+   el lift de AP es 4.15×. Los mismos siete algoritmos entrenados bajo corte temporal
+   —entrenar con 2008–2009, evaluar en 2010— rinden entre 0.80× y 1.80×. El archivo está
+   ordenado cronológicamente, así que el split aleatorio permite al modelo ver el mismo
+   período a ambos lados del corte. **Para un despliegue real la cifra relevante es la
+   temporal, no la de esta ficha.** Tabla completa en `artifacts/comparison_all_runs.csv`.
+2. **El umbral 0.5 está atado a esta prevalencia** (11.7%). Cualquier despliegue sobre una
+   población con otra tasa base debe recalibrarlo.
+3. **Usa indicadores macroeconómicos** (`euribor3m`, `nr.employed`, `emp.var.rate`,
+   `cons.price.idx`, `cons.conf.idx`), que codifican el calendario. Aportan desempeño bajo
+   split aleatorio y lo destruyen bajo split temporal, por la razón del punto 1.
 4. **Techo de precisión por ruido irreducible.** 237 grupos de clientes con idénticas
    variables observables tienen respuestas distintas.
 5. **Sin búsqueda de hiperparámetros.** Siete configuraciones elegidas a mano.
-6. **Varianza medida solo para el conjunto de candidatos** y solo de entrenamiento: el split
-   temporal es determinista, así que no se midió la varianza de muestreo de los datos.
+6. **Una sola semilla de partición.** No se midió la varianza del split aleatorio.
 7. **Los datos tienen más de 15 años.** El comportamiento financiero, los canales de contacto
    y el marco regulatorio cambiaron.
+8. **Probabilidades no calibradas.** El Brier de 0.1196 es aceptable, pero el score debe
+   leerse como ordenamiento, no como probabilidad de contratación.
 
 ## Riesgos y consideraciones éticas
 
@@ -86,9 +92,10 @@ social y situación familiar.
   en el acceso a servicios financieros. Usarla para priorizar contacto comercial puede ser
   defendible o no según el país; no es una decisión técnica.
 
-**Riesgo de sobreinterpretación.** El riesgo más probable en la práctica es que alguien lea
-el score como probabilidad. La API devuelve un `calibration_warning` explícito en cada
-respuesta por esta razón.
+**Riesgo de sobreinterpretación.** El riesgo más probable aquí no es que alguien lea mal un
+score individual, sino que alguien lleve el 4.15× de esta ficha a una decisión de inversión.
+Ese número vale bajo split aleatorio; el mismo pipeline bajo corte temporal rinde mucho
+menos. La API devuelve un `calibration_warning` explícito en cada respuesta.
 
 **Privacidad.** El dataset es público y anonimizado. El servicio no persiste las entradas:
 puntúa en memoria y responde. Si se desplegara con logging de payloads, esos registros
@@ -103,19 +110,20 @@ manifiesto. El servicio lo verifica al arrancar y se niega a servir si no coinci
 El modelo es aceptable si se cumplen todas:
 
 1. Se usa para **ordenar** una lista de contacto, no para decidir sobre individuos.
-2. El umbral se **recalibra** contra la tasa base del período de aplicación.
-3. Se monitorea el **drift**: si la tasa base o las condiciones macro se mueven, el modelo
-   pierde validez rápido, como demuestra la caída de 2.18× a 1.22×.
-4. Se ejecuta una **auditoría de sesgo por subgrupo** antes de cualquier uso con clientes
+2. Antes de un despliegue real se **revalida con corte temporal**, porque la cifra de esta
+   ficha es optimista para predecir un período futuro.
+3. El umbral se **recalibra** contra la tasa base de la población de aplicación.
+4. Se monitorea el **drift** de las variables macro: son las que más aportan y las que más
+   se mueven.
+5. Se ejecuta una **auditoría de sesgo por subgrupo** antes de cualquier uso con clientes
    reales.
-5. Existe una **vía de contacto que no depende del modelo**, para que un cliente mal
+6. Existe una **vía de contacto que no depende del modelo**, para que un cliente mal
    rankeado no quede permanentemente sin oferta.
-6. Nunca se usa para **negar** un producto o servicio.
+7. Nunca se usa para **negar** un producto o servicio.
 
 ## Mantenimiento
 
-- **Reentrenamiento:** ante cualquier cambio de régimen de campaña. El decaimiento observado
-  entre 2009 y 2010 sugiere que una ventana de un año ya es demasiado vieja.
+- **Reentrenamiento:** ante cualquier cambio de régimen de campaña o de condiciones macro.
 - **Verificación de integridad:** `make verify` compara el hash del artefacto local y
   reproduce predicciones de control; `make verify-recovered` hace lo propio con la copia
   descargada del Model Registry.
@@ -125,6 +133,7 @@ El modelo es aceptable si se cumplen todas:
 ## Referencias
 
 - Decisiones de diseño y pre-registros: [`DECISIONS.md`](DECISIONS.md)
+- Descriptor del dataset: [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md)
 - Resultados completos y metodología: [`README.md`](README.md)
 - Moro, S., Rita, P., & Cortez, P. (2014). *Bank Marketing* [Dataset]. UCI Machine Learning
   Repository. https://doi.org/10.24432/C5K306

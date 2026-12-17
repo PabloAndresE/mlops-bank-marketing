@@ -24,9 +24,14 @@ from . import metrics as M
 from .pipeline import build_pipeline, model_zoo
 from .train import ARTIFACTS, WRITE_TRACKING_URI
 
+from .select import SELECTION_REGIME, SELECTION_SPLIT
+
 EXPERIMENT = "bank_marketing_taller1_seeds"
-SPLIT = "temporal"
-DROP_MACRO = True
+# Mirror the selection pool, so the variance measured is the variance of the decision that
+# was actually made. Hard-coding a different split/regime here would measure the stability
+# of a model nobody registered.
+SPLIT = SELECTION_SPLIT
+DROP_MACRO = SELECTION_REGIME == "nomacro"
 
 
 def main() -> None:
@@ -37,20 +42,22 @@ def main() -> None:
     mlflow.set_tracking_uri(WRITE_TRACKING_URI)
     mlflow.set_experiment(EXPERIMENT)
 
-    # The temporal split is deterministic (by position), so it does not move with the
-    # seed. The variance measured here is therefore TRAINING variance only — it does not
-    # capture sampling variance of the data, which would need a rolling-origin scheme.
-    train, val, _, meta = D.build(strategy=SPLIT)
-    X_tr, y_tr = D.xy(train, drop_macro=DROP_MACRO)
-    X_va, y_va = D.xy(val, drop_macro=DROP_MACRO)
-
     rows = []
-    with mlflow.start_run(run_name=f"seed_sweep__{SPLIT}__nomacro"):
+    regime = "nomacro" if DROP_MACRO else "full"
+    with mlflow.start_run(run_name=f"seed_sweep__{SPLIT}__{regime}"):
         mlflow.set_tags({"purpose": "seed_sweep", "split_strategy": SPLIT,
-                         "dataset_sha256": meta.sha256})
+                         "dataset_sha256": D.file_sha256()})
         mlflow.log_params({"seeds": str(args.seeds), "n_seeds": len(args.seeds)})
 
         for seed in args.seeds:
+            # Re-split per seed. Under the stratified random protocol the partition is a
+            # random draw, so holding it fixed would report estimator variance only and
+            # understate how much the ranking can move -- visible as a std of exactly
+            # 0.0000 for the deterministic lbfgs solvers.
+            train, val, _, meta = D.build(strategy=SPLIT, seed=seed)
+            X_tr, y_tr = D.xy(train, drop_macro=DROP_MACRO)
+            X_va, y_va = D.xy(val, drop_macro=DROP_MACRO)
+
             for name, cfg in model_zoo(seed).items():
                 if cfg["family"] == "baseline":
                     continue
@@ -78,6 +85,7 @@ def main() -> None:
 
                     rows.append({
                         "config": name, "seed": seed, "family": cfg["family"],
+                        "val_f1": m["f1"],
                         "val_ap_lift": m["ap_lift_over_prevalence"],
                         "val_roc_auc": m["roc_auc"],
                         "val_recall_at_10pct": m["recall_at_10pct"],
@@ -90,19 +98,22 @@ def main() -> None:
         summary = (
             df.groupby("config")
             .agg(
+                # F1 first: it is the selection metric, so its stability is what decides
+                # whether the registered model won by a real margin or by one draw.
+                f1_mean=("val_f1", "mean"),
+                f1_std=("val_f1", "std"),
+                f1_min=("val_f1", "min"),
+                f1_max=("val_f1", "max"),
                 lift_mean=("val_ap_lift", "mean"),
                 lift_std=("val_ap_lift", "std"),
-                lift_min=("val_ap_lift", "min"),
-                lift_max=("val_ap_lift", "max"),
                 roc_mean=("val_roc_auc", "mean"),
-                roc_std=("val_roc_auc", "std"),
                 gap_mean=("overfit_gap_ap", "mean"),
                 gap_std=("overfit_gap_ap", "std"),
                 n=("seed", "count"),
             )
-            .sort_values("lift_mean", ascending=False)
+            .sort_values("f1_mean", ascending=False)
         )
-        for col in ("lift_mean", "lift_std", "lift_min", "lift_max"):
+        for col in ("f1_mean", "f1_std", "f1_min", "f1_max", "lift_mean", "lift_std"):
             mlflow.log_metric(f"best_{col}", float(summary[col].iloc[0]))
 
         ARTIFACTS.mkdir(exist_ok=True)
@@ -111,19 +122,21 @@ def main() -> None:
         mlflow.log_artifact(str(ARTIFACTS / "seed_sweep_summary.csv"))
 
     pd.set_option("display.width", 200)
-    print("\n=== validation AP lift over prevalence, by configuration ===")
+    print("\n=== validation F1 (selection metric) by configuration, over seeds ===")
     print(summary.to_string(float_format=lambda v: f"{v:.4f}"))
 
-    # The decision criterion, applied mechanically rather than by eye.
+    # The decision criterion, applied mechanically rather than by eye, on the metric that
+    # actually chose the model.
     top2 = summary.index[:2]
     a, b = summary.loc[top2[0]], summary.loc[top2[1]]
-    gap = a.lift_mean - b.lift_mean
-    pooled = float(np.sqrt((a.lift_std**2 + b.lift_std**2) / 2))
-    print(f"\ntop-2: {top2[0]} vs {top2[1]}")
+    gap = a.f1_mean - b.f1_mean
+    pooled = float(np.sqrt((a.f1_std**2 + b.f1_std**2) / 2))
+    print(f"\ntop-2 by val F1: {top2[0]} vs {top2[1]}")
     print(f"  mean difference : {gap:.4f}")
     print(f"  pooled std      : {pooled:.4f}")
-    print(f"  ranges overlap  : {not (a.lift_min > b.lift_max)}")
-    print(f"  separated by    : {gap / pooled:.2f} pooled std" if pooled else "")
+    print(f"  ranges overlap  : {not (a.f1_min > b.f1_max)}")
+    if pooled:
+        print(f"  separated by    : {gap / pooled:.2f} pooled std")
 
 
 if __name__ == "__main__":

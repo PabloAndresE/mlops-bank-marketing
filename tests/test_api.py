@@ -22,6 +22,10 @@ VALID = {
     "month": "may", "day_of_week": "mon", "poutcome": "nonexistent",
     "age": 41, "campaign": 2, "previous": 0,
     "pdays_since_contact": None, "was_contacted_before": 0,
+    # Macro context: required under the "full" regime the selected model uses. Sent under
+    # the dotted source names, which the schema exposes as aliases.
+    "emp.var.rate": 1.1, "cons.price.idx": 93.994, "cons.conf.idx": -36.4,
+    "euribor3m": 4.857, "nr.employed": 5191.0,
 }
 
 
@@ -77,14 +81,17 @@ def test_nulls_are_accepted_for_nullable_categoricals(client):
     assert r.status_code == 200
 
 
-def test_level_unseen_in_training_is_accepted(client):
-    """month='sep' never appears in the temporal training split but is a real month.
+def test_every_contract_level_is_accepted(client):
+    """Each level the contract allows must survive validation and reach the model.
 
-    The encoder routes it to the infrequent bucket. Rejecting it at the edge would be a
-    contract bug, which is exactly what a test-split-derived schema would have caused.
+    Under the random split the training fold sees every month, but the contract is still
+    derived from the dataset domain rather than from one fold, so this pins that any
+    legitimate level is accepted rather than rejected at the edge.
     """
-    r = client.post("/predict", json=VALID | {"month": "sep"})
-    assert r.status_code == 200
+    contract = json.loads(Path("service/contract.json").read_text(encoding="utf-8"))
+    for level in contract["categorical"]["month"]["allowed"]:
+        r = client.post("/predict", json=VALID | {"month": level})
+        assert r.status_code == 200, f"month={level!r} rejected: {r.json()}"
 
 
 def test_contacted_before_requires_pdays(client):
@@ -128,7 +135,26 @@ def test_out_of_range_numeric_is_rejected(client, mutation):
     assert client.post("/predict", json=VALID | mutation).status_code == 422
 
 
-@pytest.mark.parametrize("missing", ["age", "campaign", "previous", "was_contacted_before"])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"emp.var.rate": 99},
+        {"cons.price.idx": 0},
+        {"cons.conf.idx": 500},
+        {"euribor3m": -1},
+        {"nr.employed": 1},
+    ],
+)
+def test_out_of_range_macro_is_rejected(client, mutation):
+    """These are published series; a value far outside their range is a different signal."""
+    assert client.post("/predict", json=VALID | mutation).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["age", "campaign", "previous", "was_contacted_before",
+     "euribor3m", "nr.employed", "emp.var.rate"],
+)
 def test_missing_required_field_is_rejected(client, missing):
     payload = {k: v for k, v in VALID.items() if k != missing}
     r = client.post("/predict", json=payload)

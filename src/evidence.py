@@ -23,6 +23,8 @@ VALID = {
     "month": "may", "day_of_week": "mon", "poutcome": "nonexistent",
     "age": 41, "campaign": 2, "previous": 0,
     "pdays_since_contact": None, "was_contacted_before": 0,
+    "emp.var.rate": 1.1, "cons.price.idx": 93.994, "cons.conf.idx": -36.4,
+    "euribor3m": 4.857, "nr.employed": 5191.0,
 }
 
 INVALID_CASES = [
@@ -31,6 +33,7 @@ INVALID_CASES = [
     ("historial contradictorio", {"was_contacted_before": 0, "pdays_since_contact": 6.0}),
     ("campo desconocido", {"agee": 41}),
     ("tipo incorrecto", {"age": "cuarenta"}),
+    ("macro fuera de rango", {"nr.employed": 99999}),
     ("falta campo obligatorio", None),  # handled below
 ]
 

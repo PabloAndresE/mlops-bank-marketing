@@ -46,7 +46,7 @@ contacto telefónico. La etiqueta `y` indica si el cliente contrató un depósit
 verificable: los bloques de `month` son contiguos y `nr.employed` decrece de forma monótona
 (5191 → 4963.6). Este hecho es la base del protocolo de evaluación temporal.
 
-### Variables usadas por el modelo (15)
+### Variables usadas por el modelo (20)
 
 | variable | tipo | dominio |
 |---|---|---|
@@ -59,6 +59,11 @@ verificable: los bloques de `month` son contiguos y `nr.employed` decrece de for
 | `loan` | categórica | no, yes + `unknown` |
 | `contact` | categórica | cellular, telephone |
 | `month` | categórica | 10 niveles (sin ene ni feb) |
+| `emp.var.rate` | real | −3.4 a 1.4 (trimestral) |
+| `cons.price.idx` | real | 92.201 a 94.767 (mensual) |
+| `cons.conf.idx` | real | −50.8 a −26.9 (mensual) |
+| `euribor3m` | real | 0.634 a 5.045 (diaria) |
+| `nr.employed` | real | 4963.6 a 5228.1 (trimestral) |
 | `day_of_week` | categórica | mon–fri |
 | `campaign` | entero | contactos en esta campaña |
 | `previous` | entero | contactos en campañas previas |
@@ -73,8 +78,12 @@ durante el entrenamiento, está en [`service/contract.json`](service/contract.js
 
 | variable | por qué se excluye |
 |---|---|
-| `duration` | **Fuga.** Solo se conoce después de terminar la llamada; si dura 0 segundos, `y="no"` por construcción. No puede usarse para decidir a quién llamar. |
-| `emp.var.rate`, `cons.price.idx`, `cons.conf.idx`, `euribor3m`, `nr.employed` | Codifican el calendario. Bajo split temporal obligan a extrapolar fuera del rango visto; medido en D3 de la bitácora. |
+| `duration` | **Fuga.** Solo se conoce después de terminar la llamada; si dura 0 segundos, `y="no"` por construcción. No puede usarse para decidir a quién llamar. Se excluye en todos los regímenes. |
+
+Los cinco indicadores macroeconómicos **sí** se usan (régimen `full`). Codifican el
+calendario, lo que bajo split aleatorio aporta desempeño y bajo split temporal obliga a
+extrapolar fuera del rango visto; el régimen `nomacro` que los excluye está entrenado y
+reportado como contraste.
 
 ### Codificación de faltantes
 
@@ -94,18 +103,31 @@ reales y, en el caso de `pdays`, a un par explícito (bandera + valor nulable). 
 
 ## Particiones
 
-Split **temporal** (respeta el orden del archivo), 70/15/15:
+Protocolo de selección: split **aleatorio estratificado** 60/20/20, como en los notebooks
+del curso.
 
 | partición | filas | prevalencia de `y="yes"` |
 |---|---|---|
-| entrenamiento | 27 582 | 5.8% |
-| validación | 5 911 | 11.2% |
-| test reservado | 5 911 | 39.5% |
+| entrenamiento | 23 642 | 11.67% |
+| validación | 7 881 | 11.67% |
+| test reservado | 7 881 | 11.66% |
 | **total** | **39 404** | **11.67%** |
 
-La disparidad de prevalencias no es un error de muestreo: es el fenómeno que el trabajo
-estudia. La tasa de contratación sube del 2.77% en el primer decil cronológico al 45.93% en
-el último, mientras el euríbor cae de 4.86 a 0.80.
+La estratificación mantiene la prevalencia constante en las tres particiones, que es la
+condición bajo la cual F1 al umbral 0.5 es comparable entre ellas.
+
+### Contraste temporal (reportado, no usado para seleccionar)
+
+El mismo código corre con `--split temporal`, cortando por posición en las mismas
+proporciones 60/20/20. Ahí las prevalencias se separan: 5.0% / 11.4% / 31.9%. No es un
+error de muestreo, es el fenómeno que el archivo contiene — la tasa de contratación sube
+del 2.77% en el primer decil cronológico al 45.93% en el último, mientras el euríbor cae de
+4.86 a 0.80.
+
+Ese contraste es la razón por la que el desempeño bajo split aleatorio (lift de AP 4.15×)
+no debe leerse como una estimación de lo que el modelo haría prediciendo un período futuro
+(entre 0.80× y 1.80× según el algoritmo). Ambos conjuntos de runs están en
+`artifacts/comparison_all_runs.csv`.
 
 ## Limitaciones conocidas
 

@@ -5,6 +5,11 @@ va a contratar un depósito a plazo? 28 runs registrados en MLflow sobre un dise
 candidato elegido usando solo validación, evaluado una única vez sobre un conjunto reservado,
 y recuperado desde el model registry para inferencia sin reentrenar.
 
+**Protocolo de selección: split aleatorio estratificado 60/20/20 y ranking por F1 de
+validación**, siguiendo los notebooks del curso. El corte temporal y el lift de PR-AUC se
+calculan y registran para los 28 runs y se reportan como contraste medido, pero no deciden
+qué modelo se registra. La sección "Hallazgos" explica por qué ese contraste importa.
+
 **Autor:** Pablo Andrés Encalada Andrade · MMIA 6024, USFQ
 **Repositorio:** https://github.com/PabloAndresE/mlops-bank-marketing
 
@@ -16,7 +21,13 @@ y recuperado desde el model registry para inferencia sin reentrenar.
 
 ## Hallazgos primero
 
-**1. Un split aleatorio sobre este dataset infla el desempeño entre 1.8× y 2.4×.**
+**1. El modelo entregado rinde 4.15× sobre la prevalencia en el test reservado.**
+
+Seleccionado por F1 de validación bajo split aleatorio 60/20/20: `rf_depth20__random__full`,
+F1 0.5028 en validación y **0.5150 en test**, ROC-AUC 0.8047, y con un presupuesto de
+llamadas del 10% captura el **46.0%** de los suscriptores contra el 10% del azar.
+
+**2. Ese número no sobrevive a un cambio de período, y está medido en este mismo repo.**
 
 El archivo está ordenado cronológicamente (verificado: la columna `month` corre en bloques
 contiguos may→dic 2008, luego 2009, luego 2010, y `nr.employed` decrece de forma monótona).
@@ -29,37 +40,31 @@ conjuntos de features distintos estaría midiendo dos cambios a la vez:
 
 | régimen de variables | split aleatorio | split temporal | inflación |
 |---|---|---|---|
-| con variables macro | 4.38× (ROC 0.809) | 1.85× (ROC 0.660) | **2.36×** |
-| sin variables macro | 3.98× (ROC 0.784) | 2.18× (ROC 0.670) | **1.82×** |
+| con variables macro | 4.21× (ROC 0.796) | 1.08× (ROC 0.548) | **3.90×** |
+| sin variables macro | 3.79× (ROC 0.770) | 1.80× (ROC 0.643) | **2.11×** |
 
 Mejor lift de validación sobre la prevalencia por celda. Ambos protocolos están en el repo,
 registrados como runs separados con el tag `split_strategy`, así que la diferencia se puede
 auditar en lugar de tener que creerme.
 
-**2. Las variables macro ayudan cuando se interpola y perjudican cuando hay que extrapolar.**
+**3. Las variables macro ayudan cuando se interpola y perjudican cuando hay que extrapolar.**
 
 Pre-registrado como hipótesis P1 en [`DECISIONS.md`](DECISIONS.md), en un commit anterior al
 de la ablación. Quitar las cinco columnas macro cambia el lift de validación así:
 
 | familia de modelo | split temporal | split aleatorio |
 |---|---|---|
-| boosting (`hgb_lr0.03_deep`) | **+68%** (1.14× → 1.91×) | −10% (4.36× → 3.94×) |
-| bagging (`rf_depth20`) | **+41%** (1.50× → 2.12×) | −9% (4.31× → 3.93×) |
-| lineal (`logreg_balanced_C1`) | +4% (1.85× → 1.93×) | −8% (4.12× → 3.81×) |
+| boosting (`hgb_lr0.03_deep`) | **+13%** (0.87× → 0.98×) | −10% (4.20× → 3.78×) |
+| bagging (`rf_depth20`) | **+13%** (1.08× → 1.22×) | −9% (4.17× → 3.79×) |
+| lineal (`logreg_balanced_C1`) | **+87%** (0.96× → 1.80×) | −9% (3.99× → 3.62×) |
 
-Mismas columnas, misma semilla, signo opuesto. La ganancia está ordenada por flexibilidad del
-modelo, y eso es lo que hace creíble el mecanismo de extrapolación en vez de que parezca
-coincidencia.
+Mismas columnas, misma semilla, signo opuesto en los dos protocolos. Bajo corte temporal
+varios modelos caen **por debajo de 1.0×**, es decir, peor que el prior.
 
-**3. El modelo no transfiere al período de despliegue, y ese es el resultado de verdad.**
-
-El candidato seleccionado obtiene **2.18× en validación y 1.22× en el test reservado**. La
-ventana de test es 2010, donde la tasa de positivos es 39.5% contra 5.8% en entrenamiento: un
-régimen de campaña distinto, no simplemente una muestra más difícil. Con un presupuesto de
-llamadas del 10%, el modelo captura 12.3% de los suscriptores contra 10% si se llama al azar.
-
-Esto va como titular en lugar de ir enterrado, porque el encuadre alternativo ("ROC-AUC 0.80")
-está disponible en este mismo repo bajo el split aleatorio y sería incorrecto.
+**Qué significa para el entregable.** El modelo registrado usa el régimen `full` porque es el
+que gana bajo el protocolo de selección. Esa es la respuesta correcta a la pregunta "¿cuál es
+el mejor modelo bajo split aleatorio?". No es la respuesta a "¿cuánto rendiría prediciendo el
+próximo trimestre?", y la ficha del modelo lo dice explícitamente en sus limitaciones.
 
 ---
 
@@ -68,16 +73,19 @@ está disponible en este mismo repo bajo el split aleatorio y sería incorrecto.
 Clasificación binaria, objetivo `y` (contrató el depósito a plazo), **11.7% de positivos**
 después de deduplicar.
 
-**Métrica principal: average precision (PR-AUC), reportada como lift sobre la prevalencia.**
+**Métrica de selección: F1 de validación al umbral 0.5**, como en los notebooks del curso.
+La exactitud queda descartada: predecir siempre "no" da 88.3%.
 
-- La exactitud queda descartada: predecir siempre "no" da 88.3%.
+Junto a F1 se registra en cada run la **average precision como lift sobre la prevalencia**,
+por dos razones:
+
 - La decisión de negocio es de ordenamiento — hay una cantidad fija de horas-agente y hay que
-  decidir a quién se llama — así que el escalar correcto es un resumen precision-recall que no
+  decidir a quién se llama — así que conviene tener también un resumen precision-recall que no
   dependa de un umbral.
-- La prevalencia difiere ~7× entre el train temporal (5.8%) y el test (39.5%), y la PR-AUC
-  está acotada por abajo por la prevalencia. El AP crudo haría parecer *más fácil* el split
-  más difícil (AP de test 0.482 > AP de validación 0.244 mientras el modelo es genuinamente
-  peor). Toda comparación entre splits usa `AP / prevalencia`.
+- La PR-AUC está acotada por abajo por la prevalencia, así que `AP / prevalencia` es lo único
+  comparable entre conjuntos con tasas base distintas. Bajo el split aleatorio estratificado
+  las tres particiones tienen la misma prevalencia (11.7%) y F1 es comparable entre ellas;
+  bajo el corte temporal no lo es, y por eso el contraste se lee en lift y no en F1.
 - El ROC-AUC se registra en paralelo porque es invariante a la prevalencia; `recall_at_10pct`
   es el número operativo; el Brier score se registra porque los modelos con
   `class_weight="balanced"` deberían estar mal calibrados y eso tiene que verse, no esconderse.
@@ -208,82 +216,83 @@ Evidencia de la UI en [`reports/`](reports/):
 ## Comparación y selección
 
 Tabla completa: [`artifacts/comparison_all_runs.csv`](artifacts/comparison_all_runs.csv).
-El conjunto de candidatos se fijó de antemano: `split=temporal, regime=nomacro`, excluyendo el
-baseline, ordenado por lift de AP en validación. **No se consultó test.**
+El conjunto de candidatos se fijó de antemano: `split=random, regime=full`, excluyendo el
+baseline, ordenado por **F1 de validación**. **No se consultó test.**
 
-| run | lift | ROC-AUC | recall@10% | brecha de overfit | fit (s) |
-|---|---|---|---|---|---|
-| **`rf_depth10__temporal__nomacro`** | **2.183** | 0.670 | 0.284 | −0.028 | 1.5 |
-| `rf_depth20__temporal__nomacro` | 2.116 | 0.666 | 0.260 | **+0.288** | 1.7 |
-| `logreg_balanced_C0.05__temporal__nomacro` | 1.956 | 0.667 | 0.258 | −0.053 | 0.4 |
-| `hgb_lr0.1__temporal__nomacro` | 1.942 | 0.654 | 0.234 | +0.047 | 0.9 |
-| `logreg_balanced_C1__temporal__nomacro` | 1.934 | 0.666 | 0.254 | −0.043 | 0.4 |
-| `hgb_lr0.03_deep__temporal__nomacro` | 1.915 | 0.641 | 0.261 | +0.054 | 2.8 |
-| `dummy_prior__temporal__nomacro` | 1.000 | 0.500 | 0.086 | — | 0.3 |
+| run | F1 | precisión | recall | ROC-AUC | lift AP | brecha de overfit | fit (s) |
+|---|---|---|---|---|---|---|---|
+| **`rf_depth20__random__full`** | **0.5028** | 0.4361 | 0.5935 | 0.792 | 4.165 | +0.1981 | 1.6 |
+| `rf_depth10__random__full` | 0.4701 | 0.3740 | 0.6326 | 0.793 | 4.157 | +0.0216 | 1.6 |
+| `logreg_balanced_C1__random__full` | 0.4481 | 0.3425 | 0.6478 | 0.786 | 3.994 | −0.0240 | 0.5 |
+| `logreg_balanced_C0.05__random__full` | 0.4411 | 0.3335 | 0.6511 | 0.787 | 3.995 | −0.0255 | 0.4 |
+| `hgb_lr0.1__random__full` | 0.3944 | 0.6836 | 0.2772 | 0.796 | 4.205 | +0.0620 | 1.2 |
+| `hgb_lr0.03_deep__random__full` | 0.3828 | 0.6806 | 0.2663 | 0.797 | 4.196 | +0.0670 | 3.6 |
+| `dummy_prior__random__full` | 0.0000 | 0.0000 | 0.0000 | 0.500 | 1.000 | — | 0.3 |
 
-**Justificación de `rf_depth10`:**
+**La métrica elegida cambia el ganador, y conviene decirlo.** Por F1 gana `rf_depth20`; por
+lift de AP ganaría `hgb_lr0.1` (4.205 contra 4.165). Los dos boosting tienen mucha más
+precisión (0.68) y mucho menos recall (0.27), así que F1 al umbral 0.5 los castiga. Cuál de
+los dos criterios conviene depende de si el costo dominante es llamar de más o dejar de
+llamar; acá se usa F1 porque es el criterio del curso, y el lift queda registrado en cada run
+para que la comparación alternativa sea reproducible.
 
-- *Desempeño* — el lift más alto y el mejor recall@10% (0.284), que es la métrica operativa.
-  **Replicado sobre 5 semillas** (ver abajo): 2.1845 ± 0.0160 contra 2.0985 ± 0.0128 de
-  `rf_depth20`. Los rangos por semilla no se solapan — la peor semilla de `rf_depth10` le gana
-  a la mejor de `rf_depth20` — así que el orden es un efecto real, no un accidente de semilla.
-- *Complejidad* — `rf_depth20` carga una brecha train-validación de **+0.2845 ± 0.0025** contra
-  **−0.0279 ± 0.0016** de `rf_depth10`. Está memorizando el período de entrenamiento, y con
-  drift confirmado ese es justo el modo de falla que hay que evitar. La desviación estándar
-  minúscula de esa brecha dice que es estructural de la configuración, no un artefacto de
-  semilla.
-- *Costo* — 1.5 s de entrenamiento, ~0.05 s para puntuar 5.911 filas. El boosting profundo
-  cuesta el doble de tiempo de ajuste para puntuar *peor*. Los modelos logísticos son 4× más
-  baratos y quedan a menos de 12%, así que si la interpretabilidad fuera un requisito duro, la
-  respuesta honesta es que `logreg_balanced_C0.05` también sería defendible; no se eligió
-  únicamente porque la regla declarada era maximizar el lift.
+**Justificación de `rf_depth20`:**
 
-### Replicación por semilla (pre-registrada como P2, hipótesis refutada)
+- *Desempeño* — el F1 de validación más alto (0.5028), que es la regla declarada.
+  **Replicado sobre 5 semillas** (ver abajo): 0.5040 ± 0.0049 contra 0.4819 ± 0.0075 de
+  `rf_depth10`. Los rangos no se solapan, así que el orden es un efecto real y no un
+  accidente de partición.
+- *Complejidad* — es la contracara incómoda de esta elección: `rf_depth20` carga una brecha
+  train-validación de **+0.2129 ± 0.0134** contra **+0.0381 ± 0.0135** de `rf_depth10`. Está
+  memorizando bastante más. Bajo split aleatorio eso no le cuesta desempeño porque validación
+  y test provienen del mismo período; bajo corte temporal sí (1.08× contra 1.22×). Se
+  registra `rf_depth20` porque la regla era maximizar F1 de validación, y cambiarla después
+  de ver los resultados sería elegir a posteriori.
+- *Costo* — 1.6 s de entrenamiento, ~0.05 s para puntuar 7.881 filas. Los modelos logísticos
+  son 3× más baratos y quedan 11% abajo en F1, así que si la interpretabilidad fuera un
+  requisito duro, `logreg_balanced_C1` sería defendible.
 
-6 configuraciones × semillas 42–46, mismo split, mismas variables. Registrado en un
-experimento aparte para que las réplicas no contaminen la tabla comparativa de arriba. Tabla
-completa y razonamiento en [`DECISIONS.md`](DECISIONS.md); datos crudos en
+### Replicación por semilla
+
+6 configuraciones × semillas 42–46. **La semilla re-parte el split además de reinicializar el
+estimador**, así que esto mide varianza de partición y de entrenamiento juntas — posible acá
+porque el protocolo es aleatorio, a diferencia de un corte temporal que es determinista por
+posición. Experimento aparte para no contaminar la tabla de arriba; datos crudos en
 `artifacts/seed_sweep_summary.csv`.
 
-| configuración | lift media ± desv | rango |
-|---|---|---|
-| `rf_depth10` | **2.1845 ± 0.0160** | 2.1708 – 2.2105 |
-| `rf_depth20` | 2.0985 ± 0.0128 | 2.0855 – 2.1158 |
-| `hgb_lr0.03_deep` | 1.9818 ± 0.0595 | 1.9149 – 2.0670 |
-| `hgb_lr0.1` | 1.9709 ± 0.0446 | 1.9289 – 2.0429 |
-| `logreg_balanced_C0.05` | 1.9557 ± 0.0000 | — |
-| `logreg_balanced_C1` | 1.9339 ± 0.0000 | — |
+| configuración | F1 media ± desv | rango | brecha de overfit |
+|---|---|---|---|
+| **`rf_depth20`** | **0.5040 ± 0.0049** | 0.4998 – 0.5112 | +0.2129 ± 0.0134 |
+| `rf_depth10` | 0.4819 ± 0.0075 | 0.4701 – 0.4893 | +0.0381 ± 0.0135 |
+| `logreg_balanced_C1` | 0.4556 ± 0.0060 | 0.4481 – 0.4631 | −0.0066 ± 0.0174 |
+| `logreg_balanced_C0.05` | 0.4497 ± 0.0073 | 0.4411 – 0.4608 | −0.0074 ± 0.0175 |
+| `hgb_lr0.1` | 0.3747 ± 0.0119 | 0.3621 – 0.3944 | +0.0809 ± 0.0151 |
+| `hgb_lr0.03_deep` | 0.3632 ± 0.0124 | 0.3514 – 0.3828 | +0.0842 ± 0.0156 |
 
-La hipótesis pre-registrada era que los rangos de los dos primeros se solaparían. **No se
-solapan**: las medias están a 5.93 desviaciones estándar combinadas. Una versión anterior de
-este README afirmaba que el orden estaba "dentro del ruido plausible de semilla"; eso nunca se
-midió y era falso.
+Los dos primeros están separados por **3.49 desviaciones estándar combinadas** y sus rangos no
+se solapan: la selección es estable y no depende de la partición que tocó.
 
-Dos cosas que el barrido expone y que un solo run esconde: los modelos logísticos tienen
-varianza *exactamente* cero (`lbfgs` sobre una matriz de diseño fija es determinista,
-`random_state` nunca se usa), y el boosting es 3–4× más ruidoso que los bosques porque
-`early_stopping` recorta su partición interna de validación según la semilla. Ningún run
-individual de boosting debería leerse como un número preciso.
-
-Alcance: el split temporal es determinista, así que esto mide **solo varianza de
-entrenamiento**. La varianza de muestreo de los datos exigiría un esquema de origen móvil o
-bootstrap.
+El barrido también muestra que por **lift de AP** el orden es casi el inverso en la parte alta
+(boosting 4.10 contra 4.09 de los bosques, dentro del ruido), lo que confirma que la diferencia
+entre los candidatos es sobre todo dónde queda el umbral 0.5, no la calidad del ordenamiento.
 
 ### Test reservado (evaluado una sola vez, sin reentrenar)
 
 | métrica | validación | **test** |
 |---|---|---|
-| prevalencia | 0.112 | 0.395 |
-| lift de AP sobre prevalencia | 2.183 | **1.220** |
-| ROC-AUC | 0.670 | **0.613** |
-| recall con presupuesto 10% | 0.284 | **0.123** |
-| F1 @ 0.5 | — | 0.553 |
-| Brier | — | 0.250 |
+| prevalencia | 0.1167 | 0.1166 |
+| **F1 @ 0.5** | 0.5028 | **0.5150** |
+| precisión | 0.4361 | **0.4425** |
+| recall | 0.5935 | **0.6159** |
+| ROC-AUC | 0.7922 | **0.8047** |
+| lift de AP sobre prevalencia | 4.1655 | **4.1495** |
+| recall con presupuesto 10% | 0.4598 | **0.4603** |
+| Brier | 0.1190 | **0.1196** |
 
-Matriz de confusión en umbral 0.5: 1.761 TN / 1.816 FP / 748 FN / 1.586 TP. El modelo predice
-"sí" para el 58% del conjunto de test porque se ajustó donde la tasa base era 5.8% y se evaluó
-donde es 39.5%. El umbral no es transferible entre regímenes; lo que sobrevive es el
-ordenamiento, y sobrevive débilmente.
+Validación y test coinciden estrechamente. Bajo un split aleatorio estratificado eso es lo
+esperable —ambos son muestras de la misma distribución— y **no** constituye evidencia de que
+el modelo generalice a un período futuro. Para eso está el contraste temporal de la sección de
+hallazgos.
 
 ## Recuperación e inferencia
 

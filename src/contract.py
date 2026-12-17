@@ -24,6 +24,7 @@ from pathlib import Path
 import joblib
 
 from . import data as D
+from .select import SELECTION_REGIME
 from .train import EXPORTS
 
 OUT_PATH = Path("service/contract.json")
@@ -75,6 +76,7 @@ def build() -> dict:
     return {
         "schema_version": "1.0",
         "derived_from": "full source dataset (not a single split)",
+        "feature_regime": SELECTION_REGIME,
         "dataset_sha256": D.file_sha256(),
         "n_features": len(cat_cols) + len(num_cols) + len(bin_cols),
         "feature_order": cat_cols + num_cols + bin_cols,
