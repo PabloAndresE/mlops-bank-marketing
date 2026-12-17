@@ -1,0 +1,29 @@
+# Serving dependencies only — no mlflow, matplotlib or pytest in the runtime image.
+#
+# The four scientific pins are not cosmetic: they must match `release_manifest.json`
+# exactly. A scikit-learn or numpy bump can change predictions without touching the
+# model artifact, and the service's startup check compares control predictions against
+# the manifest, so a drifted image fails fast instead of serving different numbers.
+scikit-learn==1.9.1
+numpy==2.5.5
+scipy==1.18.1
+pandas==3.1.2
+
+# Unpickling the Pipeline needs these at the versions it was written with.
+joblib==1.6.0
+cloudpickle==3.1.3
+threadpoolctl==3.8.0
+
+# API layer.
+fastapi==0.165.2
+starlette==1.10.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+annotated-types==0.8.0
+typing-extensions==4.16.0
+uvicorn==0.55.0
+h11==0.16.0
+anyio==4.16.0
+idna==3.21
+sniffio==1.3.1
+click==8.5.1
