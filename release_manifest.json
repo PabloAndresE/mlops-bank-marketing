@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at_utc": "2026-12-17T22:20:51+00:00",
+  "generated_at_utc": "2026-12-17T22:24:55+00:00",
   "model": {
     "registered_name": "bank-marketing-propensity",
     "version": 1,
@@ -13,8 +13,8 @@
   },
   "lineage": {
     "git": {
-      "commit": "1ce56d6050b9c1356c6a69d5c22f46777be99dfa",
-      "short": "1ce56d6",
+      "commit": "62ec6add791d84e6a411dc3fd49d08272b5b27c9",
+      "short": "62ec6ad",
       "branch": "main",
       "dirty": false,
       "dirty_paths": []
