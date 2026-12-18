@@ -9,6 +9,7 @@ clean clone to see what the grader sees:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -159,6 +160,66 @@ def main() -> int:
     check(s, "Documenta el uso de IAG", exists("USO_IA.md"))
     secrets = git("grep", "-lIE", r"(api[_-]?key|secret|password)\s*=\s*['\"][^'\"]{8,}")
     check(s, "No publica secretos", not secrets, "sin credenciales en el árbol")
+
+    # --- Coherencia documentación <-> artefactos --------------------------------------
+    # Every figure a document quotes must match what the artifacts actually say. Checks
+    # that only assert "a commit is mentioned" pass happily while the mentioned commit is
+    # two releases stale, which is how the lineage section ended up quoting the previous
+    # artifact's SHA-256 and a commit the manifest had already superseded.
+    s = "Coherencia docs/artefactos"
+    docs = {
+        name: Path(name).read_text(encoding="utf-8").replace("\u2212", "-")
+        for name in ("README.md", "MODEL_CARD.md", "DECISIONS.md", "DATA_DESCRIPTOR.md")
+        if Path(name).exists()
+    }
+    blob = "\n".join(docs.values())
+
+    real_sha = manifest["artifact"]["sha256"]
+    # Build the set of hashes that legitimately appear, straight from the artifacts, and
+    # flag anything else. Comparing only against the artifact SHA flags the run id and the
+    # dvc.lock md5, which are correct -- an auditor that cries wolf gets ignored, so it has
+    # to know what the project's real identifiers are.
+    legitimate = {
+        real_sha,
+        manifest["lineage"]["dataset_sha256"],
+        manifest["model"]["source_run_id"],
+        contract.get("dataset_sha256", ""),
+    }
+    if Path("dvc.lock").exists():
+        legitimate |= set(re.findall(r"\b([0-9a-f]{32,64})\b", Path("dvc.lock").read_text()))
+    stale = [
+        h for h in set(re.findall(r"\b([0-9a-f]{32,64})\b", blob))
+        if not any(good.startswith(h) or h.startswith(good) for good in legitimate if good)
+    ]
+    check(s, "Ningún hash obsoleto en los documentos",
+          not stale, f"artefacto {real_sha[:16]}..." if not stale
+          else f"no corresponden a ningún artefacto: {[h[:12] for h in stale]}")
+
+    real_commit = manifest["lineage"]["git"]["short"]
+    quoted = set(re.findall(r"`([0-9a-f]{7,8})`", blob))
+    wrong = [h for h in quoted if not (h.startswith(real_commit) or real_commit.startswith(h))]
+    check(s, "El commit citado es el del manifiesto",
+          not wrong, f"{real_commit}" if not wrong else f"los docs citan {wrong}")
+
+    run_id = manifest["model"]["source_run_id"]
+    check(s, "El run citado es el del manifiesto",
+          run_id in blob, f"{run_id[:12]}...")
+
+    scores = manifest["integrity_check"]["scores"]
+    check(s, "Los control scores citados son los del manifiesto",
+          str(scores) in blob, f"{scores[:2]}...")
+
+    for label, value in (
+        ("test F1", manifest["metrics"]["test"]["f1"]),
+        ("val F1", manifest["metrics"]["validation"]["f1"]),
+        ("test ROC-AUC", manifest["metrics"]["test"]["roc_auc"]),
+    ):
+        check(s, f"{label} documentado coincide con el manifiesto",
+              f"{value:.4f}" in blob, f"{value:.4f}")
+
+    check(s, "El contrato documentado tiene el nº de variables real",
+          str(contract["n_features"]) in blob, f"{contract['n_features']} variables")
+
 
     # --- Report -----------------------------------------------------------------------
     width = max(len(r) for _, r, _, _ in RESULTS) + 2

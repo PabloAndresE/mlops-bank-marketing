@@ -384,7 +384,7 @@ republica el archivo el stage falla en vez de reentrenar sobre bytes distintos.
 
 | | |
 |---|---|
-| Commit del modelo | `c3737e3` (registrado en `release_manifest.json`) |
+| Commit del modelo | `62ec6ad` (registrado en `release_manifest.json`) |
 | SHA-256 del dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | Descriptor de datos | [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md) |
 | MD5 en `dvc.lock` | `f6cb2c1256ffe2836b36df321f46e92c` |
@@ -408,8 +408,8 @@ Referencia completa del modelo entregado:
 | **Run de origen** | `074cc9be0eeb400ea9c7f6f486bd78c2` (`rf_depth20__random__full`) |
 | **Experimento** | `bank_marketing_taller1` (28 runs candidatos + 4 padres) |
 | **Regla de selección** | `max metrics.val_f1 within split=random, regime=full` |
-| **SHA-256 del artefacto** | `decd60ae72483307203fd12d36e2c7803d204889457efd2e40f7ea691fe57d9b` |
-| **Commit** | `c3737e3` |
+| **SHA-256 del artefacto** | `fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9` |
+| **Commit del release** | `62ec6ad` (el que el manifiesto registra) |
 | **Manifiesto** | [`release_manifest.json`](release_manifest.json) |
 
 `release_manifest.json` fija versión del registry, run de origen, métricas de validación y
@@ -431,7 +431,7 @@ La verificación local es doble, porque un hash prueba que los bytes están inta
 que sigan comportándose igual:
 
 ```
-artifact sha256 : decd60ae72483307203fd12d36e2c780... OK
+artifact sha256 : fdfdaf1f4a9f669ddd9b986fd09801c3... OK
 control scores  : [0.250462, 0.26016, 0.200107, 0.18848, 0.286779] OK
 dependencies    : 4 pinned, all match
 INTEGRITY CHECK PASSED
