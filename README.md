@@ -384,7 +384,7 @@ republica el archivo el stage falla en vez de reentrenar sobre bytes distintos.
 
 | | |
 |---|---|
-| Commit del modelo | `62ec6ad` (registrado en `release_manifest.json`) |
+| Commit del modelo | `3c0af2e` (registrado en `release_manifest.json`) |
 | SHA-256 del dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | Descriptor de datos | [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md) |
 | MD5 en `dvc.lock` | `f6cb2c1256ffe2836b36df321f46e92c` |
@@ -409,7 +409,7 @@ Referencia completa del modelo entregado:
 | **Experimento** | `bank_marketing_taller1` (28 runs candidatos + 4 padres) |
 | **Regla de selección** | `max metrics.val_f1 within split=random, regime=full` |
 | **SHA-256 del artefacto** | `fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9` |
-| **Commit del release** | `62ec6ad` (el que el manifiesto registra) |
+| Commit del release | `3c0af2e` (el que el manifiesto registra) |
 | **Manifiesto** | [`release_manifest.json`](release_manifest.json) |
 
 `release_manifest.json` fija versión del registry, run de origen, métricas de validación y
