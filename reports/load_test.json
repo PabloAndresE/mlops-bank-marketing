@@ -1,0 +1,63 @@
+{
+  "target": "http://localhost:8013",
+  "cold_start_ms": 107.2,
+  "requests_per_level": 120,
+  "levels": [
+    {
+      "concurrency": 1,
+      "requests": 120,
+      "ok": 120,
+      "errors": 0,
+      "wrong_answers": 0,
+      "throughput_rps": 20.1,
+      "latency_ms": {
+        "mean": 49.7,
+        "p50": 50.9,
+        "p95": 63.5,
+        "max": 70.4
+      }
+    },
+    {
+      "concurrency": 2,
+      "requests": 120,
+      "ok": 120,
+      "errors": 0,
+      "wrong_answers": 0,
+      "throughput_rps": 28.46,
+      "latency_ms": {
+        "mean": 69.9,
+        "p50": 66.9,
+        "p95": 98.4,
+        "max": 106.8
+      }
+    },
+    {
+      "concurrency": 4,
+      "requests": 120,
+      "ok": 120,
+      "errors": 0,
+      "wrong_answers": 0,
+      "throughput_rps": 29.84,
+      "latency_ms": {
+        "mean": 133.1,
+        "p50": 129.0,
+        "p95": 174.8,
+        "max": 189.6
+      }
+    },
+    {
+      "concurrency": 8,
+      "requests": 120,
+      "ok": 120,
+      "errors": 0,
+      "wrong_answers": 0,
+      "throughput_rps": 29.04,
+      "latency_ms": {
+        "mean": 271.7,
+        "p50": 270.8,
+        "p95": 318.8,
+        "max": 380.7
+      }
+    }
+  ]
+}

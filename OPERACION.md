@@ -122,20 +122,35 @@ control scores del manifiesto. Los tres son automáticos y los tres son binarios
 
 ## Escalabilidad y rendimiento
 
-Mediciones en `reports/LOAD_TEST.md`, generadas por `scripts/load_test.py`.
+Mediciones en `reports/LOAD_TEST.md`, generadas por `scripts/load_test.py` contra el
+servicio local (uvicorn, 1 worker, M1 Pro). Las cifras de abajo son medidas, no estimadas.
 
-**Concurrencia.** El servicio es CPU-bound: `predict_proba` sobre un RandomForest de 400
-árboles no libera el GIL de forma útil, así que la concurrencia real la da el número de
-workers de uvicorn, no el event loop. Con 1 worker la latencia crece linealmente con la
-concurrencia a partir de ~2 peticiones simultáneas.
+| concurrencia | throughput | p50 | p95 |
+|---|---|---|---|
+| 1 | 20.1 rps | 50.9 ms | 63.5 ms |
+| 2 | 28.5 rps | 66.9 ms | 98.4 ms |
+| 4 | 29.8 rps | 129.0 ms | 174.8 ms |
+| 8 | 29.0 rps | 270.8 ms | 318.8 ms |
 
-**Arranque en frío.** Con escala a cero, la primera petición paga la carga del modelo y la
-verificación de integridad del arranque. Es el costo deliberado de verificar: se prefiere
-un arranque más lento a servir un artefacto no verificado.
+**Concurrencia: el servicio satura en ~30 rps y no sube de ahí.** De concurrencia 2 a 8 el
+throughput se mueve 28.5 → 29.0 rps (plano) mientras la latencia p50 se cuadruplica,
+66.9 → 270.8 ms. Es la firma de un servicio CPU-bound: `predict_proba` sobre un
+RandomForest de 400 árboles no libera el GIL de forma útil, así que las peticiones
+adicionales esperan en cola en lugar de ejecutarse en paralelo. Escalar significa más
+instancias o más workers de uvicorn, nunca más conexiones simultáneas.
 
-**Límite conocido.** El modelo pesa 59 MB en memoria por worker, así que escalar por
-workers multiplica la RAM. En una instancia de 512 MB caben 2–3 workers; más allá de eso
-hay que escalar por instancias, no por procesos.
+**480 peticiones, 0 errores y 0 respuestas incorrectas.** Cada respuesta se comparó con el
+control score del manifiesto, no solo con el código HTTP: un servicio que degradara a
+devolver números equivocados bajo carga se vería impecable en un gráfico de throughput.
+
+**Arranque en frío: 107 ms** en local, con el modelo ya en caché de página. En una
+plataforma con escala a cero hay que sumar la descarga de la imagen (595 MB) y la carga
+del artefacto más la verificación de integridad del arranque. Es el costo deliberado de
+verificar: se prefiere un arranque más lento a servir un artefacto no verificado.
+
+**Límite conocido.** El modelo ocupa ~59 MB por worker, así que escalar por workers
+multiplica la RAM. En una instancia de 512 MB entran 2–3 workers; más allá de eso hay que
+escalar por instancias.
 
 ## Bloqueos encontrados
 
