@@ -25,3 +25,6 @@ __pycache__/
 .DS_Store
 # DVC local cache remote (binary; `dvc repro` rebuilds the data from source)
 /.dvc-storage
+# Release bundles are build output: reproducible from the manifest with
+# `python -m src.bundle build`, and published to object storage by CD.
+dist/

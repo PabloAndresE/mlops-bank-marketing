@@ -1,0 +1,241 @@
+name: CD
+
+# Release pipeline. Runs only on a version tag, so publishing is an explicit act rather
+# than a side effect of pushing to main.
+#
+# The chain the brief asks for, in order: recover the release and verify it, run the
+# tests against the recovered bytes, build the image, publish it, and record the digest.
+# Nothing downstream ever refers to a mutable tag -- the digest is the only thing passed
+# between jobs, so what gets smoke-tested is byte-for-byte what was published.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why this manual run"
+        required: false
+        default: "manual verification"
+
+# Least privilege, declared per job rather than globally.
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # ---------------------------------------------------------------------------------
+  release:
+    name: Recover and verify the release bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
+      model_version: ${{ steps.bundle.outputs.model_version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # Build the bundle and prove it round-trips: unpack into an empty directory with no
+      # repository present and reproduce the manifest's control predictions. A digest
+      # alone would only prove the bytes survived, not that they still predict the same.
+      - name: Build, verify and recover the bundle
+        id: bundle
+        run: |
+          python -m src.bundle build
+          BUNDLE=$(ls dist/*.tar.gz)
+          python -m src.bundle recover "$BUNDLE"
+          SHA=$(cut -d' ' -f1 < "${BUNDLE}.sha256")
+          VERSION=$(python -c "import json;print(json.load(open('release_manifest.json'))['model']['version'])")
+          echo "sha256=$SHA"          >> "$GITHUB_OUTPUT"
+          echo "model_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "### Release bundle"            >> "$GITHUB_STEP_SUMMARY"
+          echo "- bundle: \`$(basename "$BUNDLE")\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- sha256: \`$SHA\`"            >> "$GITHUB_STEP_SUMMARY"
+          echo "- model version: \`$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the manifest and the recovered artifact
+        run: python -m src.release --verify
+
+      - name: Upload the bundle as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-${{ github.sha }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/bundle_index.json
+          retention-days: 90
+
+      # Private object storage for the bundle. Skipped, loudly, when the token is absent,
+      # so a fork or a contributor without the secret still gets a green pipeline instead
+      # of a confusing credentials error.
+      - name: Publish the bundle to private object storage (Hugging Face Hub)
+        if: ${{ env.HF_TOKEN != '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO: ${{ vars.HF_BUNDLE_REPO }}
+        run: |
+          pip install "huggingface_hub>=0.25"
+          python scripts/publish_bundle.py
+
+      - name: Note the skipped upload
+        if: ${{ env.HF_TOKEN == '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          echo "HF_TOKEN not configured; the bundle was not pushed to private storage." \
+            >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------------
+  tests:
+    name: Contract tests against the release
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: dvc repro fetch_data
+      - run: pytest -q --junitxml=reports/junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cd-test-evidence-${{ github.sha }}
+          path: reports/junit.xml
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------------
+  publish:
+    name: Build and publish the image by digest
+    needs: [release, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write      # the only elevated scope in the whole pipeline
+      id-token: write      # OIDC: short-lived federated identity, no long-lived secret
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Federated identity: the token is minted for this run by GitHub's OIDC provider
+      # and expires with it. No registry password is stored anywhere in the repository.
+      - name: Log in to the container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image reference
+        id: meta
+        run: |
+          IMAGE="${REGISTRY}/${IMAGE_NAME}"
+          echo "image=${IMAGE,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          provenance: true
+          sbom: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ github.ref_name }}
+            ${{ steps.meta.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            io.mlops.bundle.sha256=${{ needs.release.outputs.bundle_sha256 }}
+            io.mlops.model.version=${{ needs.release.outputs.model_version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Record the immutable reference
+        run: |
+          REF="${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}"
+          echo "### Published image" >> "$GITHUB_STEP_SUMMARY"
+          echo "- digest: \`${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- immutable reference: \`$REF\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- bundle: \`${{ needs.release.outputs.bundle_sha256 }}\`" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p reports
+          cat > reports/deployment_digest.json <<EOF
+          {
+            "image": "${{ steps.meta.outputs.image }}",
+            "digest": "${{ steps.build.outputs.digest }}",
+            "immutable_reference": "$REF",
+            "tag": "${{ github.ref_name }}",
+            "commit": "${{ github.sha }}",
+            "bundle_sha256": "${{ needs.release.outputs.bundle_sha256 }}",
+            "model_version": "${{ needs.release.outputs.model_version }}"
+          }
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deployment-digest-${{ github.sha }}
+          path: reports/deployment_digest.json
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------------
+  smoke:
+    name: Smoke test the published digest
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pull by digest, never by tag: this is the step that proves the thing being tested
+      # is the exact artifact that was published, not whatever `latest` points at now.
+      - name: Run the published image by digest
+        run: |
+          REF="${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}"
+          echo "testing $REF"
+          docker run -d --name smoke -p 8000:8000 "$REF"
+          for i in $(seq 1 30); do
+            if curl -fsS localhost:8000/health >/dev/null 2>&1; then break; fi
+            sleep 4
+          done
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Smoke tests (health, valid, invalid, version)
+        run: python scripts/smoke_test.py --base-url http://localhost:8000
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs smoke

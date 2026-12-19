@@ -1,0 +1,76 @@
+name: CI
+
+# Contract tests on every change to code or contract. The point is not that tests exist,
+# it is that a change which breaks the request contract cannot reach main unnoticed.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "reports/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: this workflow only reads the repository. Publishing happens in cd.yml,
+# which asks for exactly the extra scope it needs and nothing more.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-tests:
+    name: Contract and API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # The dataset is not in the repo. Most of the suite does not need it, but the
+      # pipeline tests do, so fetch it through the same DVC stage a developer would use
+      # and let the SHA-256 check in src/fetch_data.py speak for itself.
+      - name: Recover the dataset (DVC) and verify its hash
+        run: dvc repro fetch_data
+
+      - name: Run the test suite
+        run: pytest -q --junitxml=reports/junit.xml
+
+      # Evidence the brief asks for: "conserve evidencias de ejecución y resultados".
+      - name: Verify the release manifest
+        if: always()
+        run: python -m src.release --verify
+
+      - name: Verify the bundle round-trips
+        if: always()
+        run: |
+          python -m src.bundle build
+          python -m src.bundle recover dist/*.tar.gz
+
+      - name: Audit the brief's requirements
+        if: always()
+        run: python scripts/audit_taller2.py
+
+      - name: Upload test and audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-${{ github.sha }}
+          path: |
+            reports/junit.xml
+            dist/bundle_index.json
+            dist/*.sha256
+          retention-days: 30
+          if-no-files-found: warn
