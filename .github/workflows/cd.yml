@@ -79,25 +79,24 @@ jobs:
             dist/bundle_index.json
           retention-days: 90
 
-      # Private object storage for the bundle. Skipped, loudly, when the token is absent,
-      # so a fork or a contributor without the secret still gets a green pipeline instead
-      # of a confusing credentials error.
-      - name: Publish the bundle to private object storage (Hugging Face Hub)
-        if: ${{ env.HF_TOKEN != '' }}
+      # Private object storage for the bundle. The token-present check lives inside the
+      # step, not in an `if:`, because a step-level `if` is evaluated before that step's
+      # own `env:` block exists -- `if: env.HF_TOKEN != ''` would read an undefined value
+      # and never run. Checking in the script also lets a fork without the secret get a
+      # green pipeline and an explicit note instead of a credentials error.
+      - name: Publish the bundle to private object storage
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_REPO: ${{ vars.HF_BUNDLE_REPO }}
         run: |
+          if [ -z "${HF_TOKEN:-}" ]; then
+            echo "HF_TOKEN is not configured; skipping the upload to private storage."
+            echo "- private storage: **skipped**, HF_TOKEN not configured" \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           pip install "huggingface_hub>=0.25"
           python scripts/publish_bundle.py
-
-      - name: Note the skipped upload
-        if: ${{ env.HF_TOKEN == '' }}
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          echo "HF_TOKEN not configured; the bundle was not pushed to private storage." \
-            >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------------
   tests:
