@@ -1,0 +1,9 @@
+{
+  "image": "ghcr.io/pabloandrese/mlops-bank-marketing",
+  "digest": "sha256:4030a45c97054b89ddfd5b2bf33a8403af10e9cb70b0b89297648c656e70b5ca",
+  "immutable_reference": "ghcr.io/pabloandrese/mlops-bank-marketing@sha256:4030a45c97054b89ddfd5b2bf33a8403af10e9cb70b0b89297648c656e70b5ca",
+  "tag": "v1.0.0",
+  "commit": "c9f9d768241c8fac8fb489c888ebea8ce4c70d3a",
+  "bundle_sha256": "190061186ddc9e260e48f3b2633982694aa5a93411da4aa31059fccb66bf84e7",
+  "model_version": "1"
+}

@@ -55,9 +55,11 @@ def main() -> int:
                     help="skip the upload and verify the stored copy")
     args = ap.parse_args()
 
-    token = os.getenv("HF_TOKEN")
-    if not token:
-        sys.exit("HF_TOKEN is not set; cannot reach private storage")
+    # In CI the token arrives as a secret in the environment. Locally it is already in
+    # the huggingface_hub credential store after `hf auth login`, and passing token=None
+    # makes the library pick it up from there -- so the value never has to appear in a
+    # command line, a shell history or a log.
+    token = os.getenv("HF_TOKEN") or None
 
     repo_id = os.getenv("HF_REPO") or ""
     if not repo_id:
@@ -66,6 +68,11 @@ def main() -> int:
     from huggingface_hub import HfApi, hf_hub_download
 
     api = HfApi(token=token)
+    try:
+        whoami = api.whoami()
+    except Exception as exc:
+        sys.exit(f"no usable Hugging Face credentials: {exc}")
+    print(f"  identidad: {whoami.get('name')}")
     index = load_index()
     name = index["bundle"]
     expected = index["sha256"]
