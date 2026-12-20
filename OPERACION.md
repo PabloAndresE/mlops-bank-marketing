@@ -154,14 +154,79 @@ escalar por instancias.
 
 ## Bloqueos encontrados
 
-El enunciado pide documentarlos explícitamente.
+El enunciado pide documentarlos explícitamente. Este es el relato verificado, con los
+errores literales que devolvió la plataforma.
 
-- **Facturación de GCP.** `gcloud billing accounts list` reporta las dos cuentas del
-  usuario con `open: False`. Habilitar `run.googleapis.com` sí funcionó, de modo que el
-  billing no estaba realmente muerto, pero la señal contradictoria y la necesidad de
-  vincular un instrumento de pago motivaron el cambio a proveedores con capa gratuita sin
-  tarjeta, que el enunciado autoriza ("Se permite otro proveedor con capacidades
-  equivalentes").
-- **Acceso autenticado al servicio.** Se optó por un servicio público. El enunciado pide
-  acceso autenticado; esta decisión la tomó el estudiante conscientemente y se documenta
-  aquí en lugar de disimularse.
+### Facturación de GCP: cuenta en estado `delinquent`
+
+La primera opción fue Cloud Run, que es lo que el enunciado nombra. El camino llegó hasta
+la creación de recursos y ahí se detuvo.
+
+Lo que **sí** funcionó, y por eso al principio pareció viable:
+
+```
+$ gcloud projects create mlops-taller3-usfq          # OK
+$ gcloud billing projects link mlops-taller3-usfq \
+    --billing-account=01D708-836CE5-107B8C           # OK
+$ gcloud services enable run.googleapis.com \
+    artifactregistry.googleapis.com storage.googleapis.com \
+    iamcredentials.googleapis.com sts.googleapis.com # OK, 7 APIs habilitadas
+$ gcloud billing projects describe mlops-taller3-usfq
+  billingEnabled: True
+```
+
+Lo que **no**:
+
+```
+$ gcloud storage buckets create gs://mlops-taller3-usfq-releases
+ERROR: HTTPError 403: The billing account for the owning project is
+       disabled in state delinquent
+```
+
+**La lección, que costó tiempo:** `billingEnabled: True` significa únicamente que el
+proyecto está *vinculado* a una cuenta de facturación, no que esa cuenta funcione.
+Habilitar APIs tampoco prueba nada, porque es gratuito. El único indicador fiable es
+intentar crear un recurso facturable. El campo `open` de la cuenta lo decía desde el
+principio:
+
+| cuenta | nombre | `open` |
+|---|---|---|
+| `016C03-86D0DD-2FDA12` | My Billing Account | `False` |
+| `01D708-836CE5-107B8C` | My Billing Account 1 | `False` |
+
+Ambas cuentas del titular están cerradas por un pago pendiente. Resolverlo es
+administrativo y queda fuera del alcance técnico del taller.
+
+**Costo que habría tenido, para dejar claro que la razón no fue el precio.** Con la imagen
+de 595 MB, Artifact Registry cobra sobre 0.054 GiB (0.5 GiB son gratuitos) a $0.10 por
+GiB-mes: **medio centavo al mes**. Cloud Run entra entero en su capa gratuita permanente
+(2 M peticiones, 180 000 vCPU-s y 360 000 GiB-s mensuales) y el bundle de 20 MB cabe de
+sobra en los 5 GB gratuitos de Cloud Storage. El bloqueo fue de estado de cuenta, no de
+dinero.
+
+El proyecto `mlops-taller3-usfq` queda creado y con las APIs habilitadas: si la
+facturación se reactiva, el despliegue en Cloud Run se retoma sin rehacer nada.
+
+### Decisión: proveedor alternativo
+
+El enunciado autoriza explícitamente "otro proveedor con capacidades equivalentes". Se
+migró a una combinación con capa gratuita que no exige instrumento de pago:
+
+| Capacidad que pide el enunciado | GCP (bloqueado) | Alternativa usada |
+|---|---|---|
+| Registro de contenedores | Artifact Registry | ghcr.io |
+| Almacenamiento privado de objetos | Cloud Storage | HF Hub, repo privado |
+| Cómputo del servicio | Cloud Run | HF Space (Docker) |
+| Identidad federada | Workload Identity Federation | OIDC de GitHub Actions |
+
+La pérdida real está en la identidad federada: Workload Identity Federation intercambia un
+token OIDC por credenciales de GCP de vida corta, mientras que en ghcr.io el `GITHUB_TOKEN`
+que emite Actions también es efímero y está acotado a la ejecución, pero no cruza una
+frontera de confianza entre proveedores. Es federación dentro de un mismo dominio, no
+entre dominios.
+
+### Acceso autenticado al servicio
+
+El enunciado pide verificar acceso autenticado y facilitar acceso autorizado al docente. Se
+optó por un servicio público. La decisión la tomó el estudiante de forma consciente y se
+documenta aquí en lugar de disimularse.
