@@ -277,7 +277,7 @@ jobs:
             --max-instances 4 \
             --concurrency 8 \
             --timeout 120 \
-            --set-labels "model-version=${{ needs.release.outputs.model_version }}" \
+            --labels "model-version=${{ needs.release.outputs.model_version }}" \
             --quiet
           URL=$(gcloud run services describe "${SERVICE_NAME}" \
                  --region "${{ vars.GCP_REGION }}" --format="value(status.url)")
