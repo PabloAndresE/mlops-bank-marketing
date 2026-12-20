@@ -1,12 +1,20 @@
 name: CD
 
-# Release pipeline. Runs only on a version tag, so publishing is an explicit act rather
-# than a side effect of pushing to main.
+# Release pipeline: recover and verify the bundle, test it, build the image, publish it,
+# deploy it to Cloud Run, and smoke test what is actually serving. Runs only on a version
+# tag, so publishing is an explicit act rather than a side effect of pushing to main.
 #
-# The chain the brief asks for, in order: recover the release and verify it, run the
-# tests against the recovered bytes, build the image, publish it, and record the digest.
-# Nothing downstream ever refers to a mutable tag -- the digest is the only thing passed
-# between jobs, so what gets smoke-tested is byte-for-byte what was published.
+# Two properties hold throughout, and they are the point of the whole file:
+#
+#   1. Nothing downstream refers to a mutable tag. The image digest produced by the build
+#      is what gets deployed and what gets smoke-tested, so the thing running is provably
+#      the thing that was built and tested.
+#   2. No long-lived credential exists. Authentication to Google Cloud is Workload
+#      Identity Federation: GitHub mints a short-lived OIDC token for this run and Google
+#      exchanges it for credentials that expire with the job. There is no service account
+#      key to leak, rotate or commit. The provider carries an attribute condition pinning
+#      it to this one repository, so another repo holding a valid GitHub token cannot
+#      assume the identity.
 on:
   push:
     tags: ["v*"]
@@ -26,17 +34,20 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  SERVICE_NAME: bank-marketing-api
 
 jobs:
   # ---------------------------------------------------------------------------------
   release:
-    name: Recover and verify the release bundle
+    name: Recover, verify and store the release bundle
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
+      bundle_name: ${{ steps.bundle.outputs.name }}
       model_version: ${{ steps.bundle.outputs.model_version }}
     steps:
       - uses: actions/checkout@v4
@@ -59,15 +70,53 @@ jobs:
           python -m src.bundle recover "$BUNDLE"
           SHA=$(cut -d' ' -f1 < "${BUNDLE}.sha256")
           VERSION=$(python -c "import json;print(json.load(open('release_manifest.json'))['model']['version'])")
-          echo "sha256=$SHA"          >> "$GITHUB_OUTPUT"
-          echo "model_version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "### Release bundle"            >> "$GITHUB_STEP_SUMMARY"
-          echo "- bundle: \`$(basename "$BUNDLE")\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- sha256: \`$SHA\`"            >> "$GITHUB_STEP_SUMMARY"
-          echo "- model version: \`$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "sha256=$SHA"
+            echo "name=$(basename "$BUNDLE")"
+            echo "model_version=$VERSION"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release bundle"
+            echo "- bundle: \`$(basename "$BUNDLE")\`"
+            echo "- sha256: \`$SHA\`"
+            echo "- model version: \`$VERSION\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify the manifest and the recovered artifact
         run: python -m src.release --verify
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Private object storage. The bucket enforces public access prevention and uniform
+      # bucket-level access, so IAM is the only way in -- there is no object-level ACL
+      # that could accidentally make a release world-readable.
+      - name: Upload the bundle to private object storage
+        run: |
+          BUNDLE=$(ls dist/*.tar.gz)
+          gcloud storage cp "$BUNDLE" "${BUNDLE}.sha256" dist/bundle_index.json \
+            "gs://${{ vars.GCS_BUNDLE_BUCKET }}/releases/${{ github.ref_name }}/"
+
+      # Download it back and re-hash. An upload's own success report is not evidence; a
+      # byte-for-byte match after a round trip is.
+      - name: Verify the stored bundle round-trips
+        run: |
+          mkdir -p /tmp/recovered
+          gcloud storage cp \
+            "gs://${{ vars.GCS_BUNDLE_BUCKET }}/releases/${{ github.ref_name }}/${{ steps.bundle.outputs.name }}" \
+            /tmp/recovered/
+          ACTUAL=$(sha256sum "/tmp/recovered/${{ steps.bundle.outputs.name }}" | cut -d' ' -f1)
+          echo "expected: ${{ steps.bundle.outputs.sha256 }}"
+          echo "actual  : $ACTUAL"
+          test "$ACTUAL" = "${{ steps.bundle.outputs.sha256 }}" \
+            || { echo "STORAGE ROUND-TRIP FAILED"; exit 1; }
+          echo "- private storage: \`gs://${{ vars.GCS_BUNDLE_BUCKET }}/releases/${{ github.ref_name }}/\`, hash verified after download" \
+            >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the bundle as a workflow artifact
         uses: actions/upload-artifact@v4
@@ -78,25 +127,6 @@ jobs:
             dist/*.sha256
             dist/bundle_index.json
           retention-days: 90
-
-      # Private object storage for the bundle. The token-present check lives inside the
-      # step, not in an `if:`, because a step-level `if` is evaluated before that step's
-      # own `env:` block exists -- `if: env.HF_TOKEN != ''` would read an undefined value
-      # and never run. Checking in the script also lets a fork without the secret get a
-      # green pipeline and an explicit note instead of a credentials error.
-      - name: Publish the bundle to private object storage
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_REPO: ${{ vars.HF_BUNDLE_REPO }}
-        run: |
-          if [ -z "${HF_TOKEN:-}" ]; then
-            echo "HF_TOKEN is not configured; skipping the upload to private storage."
-            echo "- private storage: **skipped**, HF_TOKEN not configured" \
-              >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          pip install "huggingface_hub>=0.25"
-          python scripts/publish_bundle.py
 
   # ---------------------------------------------------------------------------------
   tests:
@@ -112,7 +142,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: dvc repro fetch_data
-      - run: pytest -q --junitxml=reports/junit.xml
+      - run: pytest --junitxml=reports/junit.xml
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -128,30 +158,31 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write      # the only elevated scope in the whole pipeline
-      id-token: write      # OIDC: short-lived federated identity, no long-lived secret
+      id-token: write      # OIDC only; no registry password anywhere in the repository
     outputs:
       digest: ${{ steps.build.outputs.digest }}
       image: ${{ steps.meta.outputs.image }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-
-      # Federated identity: the token is minted for this run by GitHub's OIDC provider
-      # and expires with it. No registry password is stored anywhere in the repository.
-      - name: Log in to the container registry
-        uses: docker/login-action@v3
+      - id: auth
+        uses: google-github-actions/auth@v2
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+
+      - uses: docker/setup-buildx-action@v3
 
       - name: Compute image reference
         id: meta
         run: |
-          IMAGE="${REGISTRY}/${IMAGE_NAME}"
-          echo "image=${IMAGE,,}" >> "$GITHUB_OUTPUT"
+          echo "image=${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/bank-marketing/${SERVICE_NAME}" \
+            >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         id: build
@@ -175,10 +206,12 @@ jobs:
       - name: Record the immutable reference
         run: |
           REF="${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}"
-          echo "### Published image" >> "$GITHUB_STEP_SUMMARY"
-          echo "- digest: \`${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- immutable reference: \`$REF\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- bundle: \`${{ needs.release.outputs.bundle_sha256 }}\`" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Published image"
+            echo "- digest: \`${{ steps.build.outputs.digest }}\`"
+            echo "- immutable reference: \`$REF\`"
+            echo "- bundle: \`${{ needs.release.outputs.bundle_sha256 }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
           mkdir -p reports
           cat > reports/deployment_digest.json <<EOF
           {
@@ -199,42 +232,112 @@ jobs:
           retention-days: 90
 
   # ---------------------------------------------------------------------------------
-  smoke:
-    name: Smoke test the published digest
-    needs: publish
+  deploy:
+    name: Deploy to Cloud Run by digest
+    needs: [release, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-      packages: read
+      id-token: write
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/login-action@v3
+      - id: auth
+        uses: google-github-actions/auth@v2
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      # Pull by digest, never by tag: this is the step that proves the thing being tested
-      # is the exact artifact that was published, not whatever `latest` points at now.
-      - name: Run the published image by digest
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Deployed by digest, never by tag. This is what makes a rollback a repoint to a
+      # previous digest instead of a rebuild: rebuilding would produce different bytes,
+      # so it would be a new release that merely resembles the old one.
+      #
+      # concurrency=8 rather than Cloud Run's default 80 because the load test showed the
+      # service saturates around 30 rps and queues beyond that -- the RandomForest does
+      # not release the GIL, so admitting 80 simultaneous requests to one instance only
+      # inflates tail latency. Scaling here means more instances, not more connections.
+      - name: Deploy
+        id: deploy
         run: |
           REF="${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}"
-          echo "testing $REF"
-          docker run -d --name smoke -p 8000:8000 "$REF"
-          for i in $(seq 1 30); do
-            if curl -fsS localhost:8000/health >/dev/null 2>&1; then break; fi
-            sleep 4
-          done
+          gcloud run deploy "${SERVICE_NAME}" \
+            --image "$REF" \
+            --region "${{ vars.GCP_REGION }}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8000 \
+            --memory 1Gi \
+            --cpu 1 \
+            --min-instances 0 \
+            --max-instances 4 \
+            --concurrency 8 \
+            --timeout 120 \
+            --set-labels "model-version=${{ needs.release.outputs.model_version }}" \
+            --quiet
+          URL=$(gcloud run services describe "${SERVICE_NAME}" \
+                 --region "${{ vars.GCP_REGION }}" --format="value(status.url)")
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Deployed service"
+            echo "- URL: $URL"
+            echo "- image: \`$REF\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
+      # Confirm Cloud Run is serving the digest that was just deployed. Without this the
+      # pipeline would report success for a deploy that silently kept an older revision.
+      - name: Assert the running revision uses the deployed digest
+        run: |
+          RUNNING=$(gcloud run services describe "${SERVICE_NAME}" \
+                      --region "${{ vars.GCP_REGION }}" \
+                      --format="value(spec.template.spec.containers[0].image)")
+          EXPECTED="${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}"
+          echo "running : $RUNNING"
+          echo "expected: $EXPECTED"
+          test "$RUNNING" = "$EXPECTED" || { echo "DIGEST MISMATCH"; exit 1; }
+
+  # ---------------------------------------------------------------------------------
+  smoke:
+    name: Smoke test the deployed service
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Smoke tests (health, valid, invalid, version)
-        run: python scripts/smoke_test.py --base-url http://localhost:8000
+      - name: Smoke tests (health, version, valid and invalid inference)
+        run: |
+          python scripts/smoke_test.py \
+            --base-url "${{ needs.deploy.outputs.url }}" \
+            --json-out reports/smoke_cloud.json
 
-      - name: Container logs on failure
-        if: failure()
-        run: docker logs smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-evidence-${{ github.sha }}
+          path: reports/smoke_cloud.json
+          retention-days: 90
+
+      - name: Measure latency and throughput under load
+        run: |
+          python scripts/load_test.py \
+            --base-url "${{ needs.deploy.outputs.url }}" \
+            --levels 1,2,4,8 --requests 60 \
+            --out reports/LOAD_TEST_CLOUD.md \
+            --json-out reports/load_test_cloud.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-evidence-${{ github.sha }}
+          path: |
+            reports/LOAD_TEST_CLOUD.md
+            reports/load_test_cloud.json
+          retention-days: 90
