@@ -21,7 +21,8 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 
 from .schemas import HealthResponse, PredictRequest, PredictResponse
 
@@ -41,6 +42,9 @@ STATE: dict[str, Any] = {
     "manifest": None,
     "integrity_verified": False,
     "detail": None,
+    # A request body known to satisfy the contract, used by the 405 handler to show a
+    # working example instead of prose.
+    "control_example": None,
 }
 
 
@@ -116,6 +120,10 @@ def load_model() -> None:
         try:
             recorded = manifest["integrity_check"]["scores"]
             example = json.loads(Path("exports/input_example.json").read_text())
+            # Kept so the 405 handler can show a request body that is known to work,
+            # rather than a hand-written snippet that might drift from the contract.
+            if example:
+                STATE["control_example"] = example[0]
             current = [
                 round(float(s), 6)
                 for s in STATE["model"].predict_proba(pd.DataFrame(example))[:, 1]
@@ -136,6 +144,50 @@ def load_model() -> None:
         mdl.get("registered_name"), mdl.get("version"),
         str(mdl.get("source_run_id"))[:12], digest[:16], STATE["integrity_verified"],
     )
+
+
+@app.exception_handler(405)
+async def method_not_allowed(request: Request, exc) -> JSONResponse:
+    """Keep the 405, but make its body teach the correct call.
+
+    Opening /predict in a browser is a GET, and the honest answer is 405 -- turning the
+    endpoint into a GET to avoid the error would misrepresent what it does. What is worth
+    fixing is the body: FastAPI's bare `{"detail":"Method Not Allowed"}` tells someone
+    who already knows HTTP nothing they had not guessed, and tells everyone else nothing
+    at all. This answers the question behind the mistake: how do I actually call it.
+    """
+    body: dict[str, Any] = {
+        "detail": "Method Not Allowed",
+        "path": request.url.path,
+        "method_used": request.method,
+    }
+    if request.url.path.rstrip("/") == "/predict":
+        body["hint"] = "/predict espera POST con un JSON que cumpla el contrato"
+        body["try"] = {
+            "curl": (
+                f"curl -X POST {request.base_url}predict "
+                "-H 'Content-Type: application/json' -d '<fila>'"
+            ),
+            "contract": "/docs",
+            "interactive": f"{request.base_url}docs#/inference/predict_predict_post",
+        }
+        example = STATE.get("control_example")
+        if example:
+            body["example_row"] = example
+    else:
+        body["hint"] = "revise /docs para los métodos admitidos"
+    return JSONResponse(status_code=405, content=body)
+
+
+@app.exception_handler(404)
+async def not_found(request: Request, exc) -> JSONResponse:
+    """A 404 that says where the real endpoints are."""
+    return JSONResponse(status_code=404, content={
+        "detail": "Not Found",
+        "path": request.url.path,
+        "endpoints": {"root": "/", "health": "/health",
+                      "predict": "POST /predict", "docs": "/docs"},
+    })
 
 
 @app.get("/", tags=["ops"])

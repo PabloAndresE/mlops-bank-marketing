@@ -325,3 +325,36 @@ def test_root_points_at_the_real_endpoints(client):
     for path in ("/health", "/docs"):
         assert client.get(path).status_code == 200, f"{path} is advertised but missing"
     assert body["endpoints"]["health"] == "/health"
+
+
+# --- unhelpful errors ----------------------------------------------------------------
+# A GET on /predict correctly returns 405, but FastAPI's bare body teaches nothing. The
+# status code stays; the body now shows how to call it properly. These tests keep both
+# halves of that: the code must not drift to 200, and the help must not disappear.
+
+
+def test_get_on_predict_is_still_405(client):
+    assert client.get("/predict").status_code == 405, (
+        "/predict must stay POST-only; a GET that works would misrepresent the endpoint"
+    )
+
+
+def test_the_405_explains_how_to_call_predict(client):
+    body = client.get("/predict").json()
+    assert "POST" in body["hint"]
+    assert "curl" in body["try"]
+    assert "predict" in body["try"]["curl"]
+
+
+def test_the_405_offers_a_body_that_actually_works(client):
+    body = client.get("/predict").json()
+    example = body.get("example_row")
+    assert example, "the 405 should carry a working example row"
+    # The advertised example must be accepted by the endpoint it documents.
+    assert client.post("/predict", json=example).status_code == 200
+
+
+def test_unknown_paths_point_at_the_real_endpoints(client):
+    r = client.get("/no-such-route")
+    assert r.status_code == 404
+    assert "/health" in json.dumps(r.json())
