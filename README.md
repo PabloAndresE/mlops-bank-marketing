@@ -675,13 +675,23 @@ Toda la cadena está encadenada por hashes, y cada eslabón se verifica en el pi
 | Dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | Artefacto del modelo | `fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9` |
 | Bundle del release | `190061186ddc9e260e48f3b2633982694aa5a93411da4aa31059fccb66bf84e7` |
-| Imagen | `sha256:7cb1c5998c8c7c396400793b0de7022270facf44e6c125d5bf51709973e9f0f8` |
+| Imagen | `sha256:a4f7ce468f014efd87e64abe2a1c4f1ac8e9ae15e988f6f8d81d0e273cf171ab` |
 | Modelo | `bank-marketing-propensity` v1, run `074cc9be0eeb400ea9c7f6f486bd78c2` |
 
-**Referencia inmutable desplegada:**
+**Referencia inmutable desplegada** (release `v1.2.0`):
 
 ```
-us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api@sha256:7cb1c5998c8c7c396400793b0de7022270facf44e6c125d5bf51709973e9f0f8
+us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api@sha256:a4f7ce468f014efd87e64abe2a1c4f1ac8e9ae15e988f6f8d81d0e273cf171ab
+```
+
+El digest de la imagen es el único eslabón que cambia con cada release: el dataset, el
+artefacto del modelo y el bundle son los mismos mientras el modelo no se reentrene, pero
+la imagen se reconstruye en cada tag. El de arriba corresponde a `v1.2.0`. Para ver cuál
+está sirviendo en este momento, sin creerle a este documento:
+
+```bash
+gcloud run services describe bank-marketing-api --region=us-central1 \
+  --format="value(spec.template.spec.containers[0].image)"
 ```
 
 ## Bundle del release y su recuperación

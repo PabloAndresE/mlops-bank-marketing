@@ -44,6 +44,8 @@ def read_json(path: Path):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--skip-live", action="store_true")
+    ap.add_argument("--gcloud-account", default=None,
+                    help="cuenta de gcloud con acceso al proyecto, si no es la activa")
     args = ap.parse_args()
 
     manifest = read_json(ROOT / "release_manifest.json") or {}
@@ -153,6 +155,40 @@ def main() -> int:
     if digest:
         check("el digest citado en el README es el desplegado",
               digest in readme, f"{digest[:24]}...")
+
+    # The documented digest must match what Cloud Run is actually serving. Every release
+    # rebuilds the image, so a document that names a digest goes stale the moment the next
+    # tag ships -- and nothing else in the audit would notice, because the hash is
+    # perfectly well-formed and belongs to a real image. Only the live service can settle
+    # it.
+    #
+    # If gcloud cannot answer, this reports FAIL rather than quietly skipping. "Could not
+    # verify" is not "verified": an earlier version skipped on error and the audit showed
+    # a clean 42/42 while this check had never run at all.
+    if not args.skip_live:
+        cmd = ["gcloud", "run", "services", "describe", "bank-marketing-api",
+               "--region=us-central1", "--project=mlops-taller3-usfq",
+               "--format=value(spec.template.spec.containers[0].image)"]
+        if args.gcloud_account:
+            cmd.append(f"--account={args.gcloud_account}")
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            running, err = proc.stdout.strip(), proc.stderr.strip()
+        except Exception as exc:
+            running, err = "", f"{type(exc).__name__}: {exc}"
+
+        if running:
+            live_digest = running.split("@")[-1] if "@" in running else ""
+            check("el digest documentado es el que Cloud Run sirve",
+                  bool(live_digest) and live_digest in readme,
+                  f"sirviendo {live_digest[:24]}...")
+            check("la revisión activa está desplegada por digest, no por tag",
+                  "@sha256:" in running, running.split("/")[-1][:40])
+        else:
+            hint = "reautentique gcloud o use --gcloud-account" \
+                if "auth" in err.lower() or "reauth" in err.lower() else err[:90]
+            check("el digest documentado es el que Cloud Run sirve", False,
+                  f"no se pudo consultar el servicio: {hint}")
 
     # --- 4. Servicio desplegado, smoke test y acceso -------------------------------
     print("\n[4] Servicio desplegado, smoke test y acceso")

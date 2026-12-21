@@ -1,9 +1,9 @@
 {
   "image": "us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api",
-  "digest": "sha256:7cb1c5998c8c7c396400793b0de7022270facf44e6c125d5bf51709973e9f0f8",
-  "immutable_reference": "us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api@sha256:7cb1c5998c8c7c396400793b0de7022270facf44e6c125d5bf51709973e9f0f8",
-  "tag": "v1.1.1",
-  "commit": "34962ec2f3783dc5657fcbf3d9cb487be4d5d031",
+  "digest": "sha256:a4f7ce468f014efd87e64abe2a1c4f1ac8e9ae15e988f6f8d81d0e273cf171ab",
+  "immutable_reference": "us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api@sha256:a4f7ce468f014efd87e64abe2a1c4f1ac8e9ae15e988f6f8d81d0e273cf171ab",
+  "tag": "v1.2.0",
+  "commit": "2239e364c1dbcd2c079e5514954cb5c9d4977894",
   "bundle_sha256": "190061186ddc9e260e48f3b2633982694aa5a93411da4aa31059fccb66bf84e7",
   "model_version": "1"
 }
