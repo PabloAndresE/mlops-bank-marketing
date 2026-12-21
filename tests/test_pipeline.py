@@ -17,7 +17,19 @@ from src.pipeline import build_pipeline, model_zoo
 
 @pytest.fixture(scope="module")
 def splits():
-    return D.build(strategy="temporal")
+    """Build the splits, or skip the data-dependent tests with a usable instruction.
+
+    The dataset is fetched by DVC, not committed, so a fresh clone does not have it until
+    `make data` runs. Raising here turned a missing prerequisite into a wall of red
+    ERRORs, which reads as a broken suite to someone evaluating the repository. A skip
+    with the remedy says the same thing without the false alarm -- and pytest still
+    reports the skip count, so nobody mistakes it for a pass.
+    """
+    try:
+        return D.build(strategy="temporal")
+    except FileNotFoundError as exc:
+        pytest.skip(f"dataset ausente; ejecute `make data` primero ({exc})",
+                    allow_module_level=False)
 
 
 def test_leaky_column_is_absent(splits):
