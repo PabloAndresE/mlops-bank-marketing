@@ -12,6 +12,12 @@ qué modelo se registra. La sección "Hallazgos" explica por qué ese contraste 
 
 **Autor:** Pablo Andrés Encalada Andrade · MMIA 6024, USFQ
 **Repositorio:** https://github.com/PabloAndresE/mlops-bank-marketing
+**Servicio desplegado (Taller 3):** https://bank-marketing-api-fvzmlob4zq-uc.a.run.app
+
+```bash
+# el servicio está público; no requiere credenciales
+curl -s https://bank-marketing-api-fvzmlob4zq-uc.a.run.app/health
+```
 
 > Si está leyendo esto desde un ZIP, el historial de commits no viene incluido. Los dos
 > pre-registros de este trabajo se apoyan en que la hipótesis quedó commiteada *antes* del
@@ -543,7 +549,7 @@ y anonimizado (ver [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md)).
 ## Pruebas y gobernanza
 
 ```bash
-make test   # 53 pruebas
+make test   # 57 pruebas
 ```
 
 Auditoría del repositorio contra cada requisito literal del enunciado:
@@ -552,7 +558,7 @@ Auditoría del repositorio contra cada requisito literal del enunciado:
 python scripts/audit_taller2.py   # 38/38
 ```
 
-29 pruebas de API más las 11 del pipeline. Las de entradas inválidas son el núcleo:
+41 pruebas de API, 11 del pipeline y 5 del release. Las de entradas inválidas son el núcleo:
 categorías inexistentes, numéricos fuera de rango, campos faltantes, tipos incorrectos,
 campos desconocidos, cuerpos malformados e historial de contacto contradictorio, todos 422.
 `test_schema_matches_contract` detecta la deriva entre el esquema Pydantic y el contrato.
@@ -570,7 +576,7 @@ campos desconocidos, cuerpos malformados e historial de contacto contradictorio,
 ```bash
 make setup     # venv + dependencias fijadas
 make data      # descarga desde UCI, verifica el SHA-256
-make test      # 11 tests, incluidas las verificaciones de fuga
+make test      # 57 tests, incluidas las verificaciones de fuga
 make train     # 28 runs de MLflow (~1 min)
 make seeds     # replicación en 5 semillas del conjunto de candidatos
 make select    # comparación, selección, evaluación en test, registry, exports/
@@ -621,15 +627,193 @@ src/metrics.py       métricas y artefactos de evaluación
 src/train.py         bucle de runs de MLflow (--split, --drop-macro)
 src/select.py        comparación por API, selección, evaluación en test, registry, esquema
 src/predict.py       recuperación desde el registry + inferencia, sin entrenamiento
+src/release.py       manifiesto de release, --verify y --verify-recovered
+src/bundle.py        empaquetado determinista: build / verify / recover
 src/seed_sweep.py    replicación por semilla del conjunto de candidatos
 src/export_tracking.py  exporta la base de tracking portable
-tests/               11 tests, incluidas las verificaciones de fuga
+service/             FastAPI: app, esquemas Pydantic, contrato
+scripts/smoke_test.py   smoke tests contra cualquier URL desplegada
+scripts/load_test.py    latencia, throughput y errores bajo concurrencia
+scripts/audit_taller2.py  auditoría de los requisitos del enunciado
+.github/workflows/   ci.yml (tests del contrato) y cd.yml (release → deploy)
+tests/               57 tests, incluidas las verificaciones de fuga
 DECISIONS.md         bitácora de decisiones + pre-registros P1/P2 y sus resultados
+OPERACION.md         arquitectura, costos, rollback, escalabilidad, bloqueos
 artifacts/           tabla comparativa, esquema de serving, figuras de evaluación
-exports/             entrega portable: pipeline joblib, metadatos, ejemplo de entrada
-reports/             evidencia de la UI de MLflow
+exports/             entrega portable: metadatos, ejemplo de entrada
+registry/champion/   artefacto del modelo registrado (versionado en git)
+reports/             evidencia: inferencia, smoke tests, pruebas de carga
 mlflow_tracking.db   base de MLflow versionada (63 runs), abre sin entrenar
 ```
 
 > El código, los comentarios y los mensajes de commit están en inglés por convención de
 > repositorio; la documentación del taller está en español.
+
+---
+
+# Taller 3 — Despliegue en la nube con CI/CD
+
+El servicio del Taller 2 desplegado en Cloud Run mediante un pipeline automatizado, con
+identidad federada, almacenamiento privado del release y referencia inmutable por digest.
+
+**URL:** https://bank-marketing-api-fvzmlob4zq-uc.a.run.app · pública, sin autenticación
+
+```bash
+curl -s https://bank-marketing-api-fvzmlob4zq-uc.a.run.app/health
+
+curl -s -X POST https://bank-marketing-api-fvzmlob4zq-uc.a.run.app/predict \
+  -H 'Content-Type: application/json' \
+  -d "$(python -c "import json;print(json.dumps(json.load(open('exports/input_example.json'))[0]))")"
+```
+
+## Identidad del release
+
+Toda la cadena está encadenada por hashes, y cada eslabón se verifica en el pipeline.
+
+| Eslabón | Identidad |
+|---|---|
+| Dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
+| Artefacto del modelo | `fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9` |
+| Bundle del release | `190061186ddc9e260e48f3b2633982694aa5a93411da4aa31059fccb66bf84e7` |
+| Imagen | `sha256:7cb1c5998c8c7c396400793b0de7022270facf44e6c125d5bf51709973e9f0f8` |
+| Modelo | `bank-marketing-propensity` v1, run `074cc9be0eeb400ea9c7f6f486bd78c2` |
+
+**Referencia inmutable desplegada:**
+
+```
+us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api@sha256:7cb1c5998c8c7c396400793b0de7022270facf44e6c125d5bf51709973e9f0f8
+```
+
+## Bundle del release y su recuperación
+
+`src/bundle.py` empaqueta modelo, manifiesto, contrato y dependencias en un tarball
+identificado por su propio SHA-256.
+
+```bash
+python -m src.bundle build                  # dist/<nombre>.tar.gz + .sha256 + índice
+python -m src.bundle verify dist/<bundle>   # hash y contenido
+python -m src.bundle recover dist/<bundle>  # desempaqueta y re-puntúa
+```
+
+**El build es determinista.** Dos ejecuciones producen el mismo digest: las entradas del
+tar van en orden alfabético con `mtime`, uid y gid en cero, y gzip se invoca con
+`mtime=0`. Sin eso el digest cambiaba en cada build —  gzip estampa la hora en su
+cabecera —  y una identidad de release que cambia sola no es una identidad.
+
+**La recuperación se prueba de verdad:** `recover` desempaqueta en un directorio vacío,
+sin el repositorio presente, carga el modelo y reproduce las predicciones de control del
+manifiesto. Un digest solo probaría que los bytes sobrevivieron; esto prueba que siguen
+prediciendo lo mismo.
+
+**Almacenamiento privado:** bucket de Cloud Storage con *public access prevention* y
+*uniform bucket-level access*, así que no hay ACL por objeto que pueda exponer un release
+por accidente. El CD sube el bundle, **lo vuelve a descargar y recalcula el hash**: el
+reporte de éxito de una subida no es evidencia, un round-trip byte a byte sí.
+
+```bash
+gcloud storage ls gs://mlops-taller3-usfq-releases/releases/
+```
+
+## CI
+
+`.github/workflows/ci.yml` corre en cada push y PR a `main`: recupera el dataset con DVC
+verificando su hash, ejecuta los 57 tests del contrato, verifica el manifiesto, comprueba
+que el bundle hace round-trip y pasa la auditoría del enunciado. Las evidencias quedan
+como artefactos del workflow.
+
+## CD
+
+`.github/workflows/cd.yml` corre al empujar un tag `v*`. Cinco jobs encadenados:
+
+| # | Job | Qué hace |
+|---|---|---|
+| 1 | release | construye el bundle, lo recupera y re-puntúa, lo sube a GCS y verifica el round-trip |
+| 2 | tests | 57 tests del contrato contra el release |
+| 3 | publish | build y push a Artifact Registry; registra el digest |
+| 4 | deploy | `gcloud run deploy` **por digest** y verifica que la revisión corriendo lo use |
+| 5 | smoke | smoke tests y medición de carga contra la URL pública |
+
+**Identidad federada, sin claves.** La autenticación con Google es Workload Identity
+Federation: GitHub emite un token OIDC válido solo para esa ejecución y Google lo
+intercambia por credenciales que expiran con el job. No existe ninguna clave de cuenta de
+servicio que robar, rotar o commitear.
+
+El provider lleva una condición de atributo que lo fija a este repositorio:
+
+```
+assertion.repository == 'PabloAndresE/mlops-bank-marketing'
+```
+
+Sin esa condición, cualquier repositorio de GitHub podría presentar un token OIDC válido
+—  todos los firma el mismo emisor —  y asumir la identidad. La cuenta de servicio tiene
+tres roles y ninguno más: `artifactregistry.writer`, `run.admin`, `storage.objectAdmin`.
+
+**Despliegue por digest, verificado.** Después del deploy, un paso compara la imagen de la
+revisión activa contra el digest publicado y falla si no coinciden. Sin esa comprobación
+el pipeline reportaría éxito aunque Cloud Run se hubiera quedado con una revisión vieja.
+
+## Smoke tests
+
+`scripts/smoke_test.py` corre contra cualquier URL. **10/10** contra el servicio
+desplegado (`reports/smoke_cloud.json`):
+
+| Verificación | Resultado |
+|---|---|
+| `GET /health` devuelve 200 | PASS |
+| El modelo está cargado | PASS |
+| Integridad verificada en el arranque | PASS |
+| La versión del modelo es la del manifiesto | PASS, v1 |
+| El run de origen es el del manifiesto | PASS, `074cc9be0eeb` |
+| El hash del artefacto es el del manifiesto | PASS, `fdfdaf1f4a9f669d` |
+| `POST /predict` acepta el ejemplo documentado | PASS, 5/5 filas |
+| Las predicciones igualan los control scores | PASS, exactas a 1e-6 |
+| Las entradas inválidas se rechazan con 422 | PASS, 5 casos |
+
+La penúltima es la que importa: no comprueba que "volvió un número", comprueba que volvió
+**el** número que el manifiesto registró.
+
+```bash
+python scripts/smoke_test.py --base-url https://bank-marketing-api-fvzmlob4zq-uc.a.run.app
+```
+
+## Rendimiento
+
+Medido con `scripts/load_test.py` contra el servicio desplegado, desde GitHub Actions.
+
+| concurrencia | throughput | p50 | p95 | errores | respuestas incorrectas |
+|---|---|---|---|---|---|
+| 1 | 4.83 rps | 202.2 ms | 239.4 ms | 0 | 0 |
+| 2 | 3.95 rps | 202.2 ms | 239.9 ms | 0 | 0 |
+| 4 | 5.53 rps | 714.0 ms | 948.7 ms | 0 | 0 |
+| 8 | 12.91 rps | 765.0 ms | 865.9 ms | 0 | 0 |
+
+Arranque en frío 246 ms. El throughput **sube** de 5.53 a 12.91 rps entre concurrencia 4
+y 8 porque el autoescalador levanta instancias; en local, donde no hay autoescalado, la
+misma prueba da una curva plana en ~30 rps. El análisis completo, con la comparación entre
+ambos entornos y por qué `--concurrency 8` en vez del default 80, está en
+[`OPERACION.md`](OPERACION.md).
+
+## Operación
+
+[`OPERACION.md`](OPERACION.md) documenta el diagrama de arquitectura híbrida, el análisis
+de costos (**menos de un centavo al mes**, con el desglose por servicio), el procedimiento
+de rollback paso a paso, las mediciones de escalabilidad y los bloqueos encontrados.
+
+**Rollback en una línea**, porque cada release es un digest inmutable:
+
+```bash
+gcloud run services update-traffic bank-marketing-api \
+  --region=us-central1 --to-revisions=<revision-anterior>=100
+```
+
+Volver a correr el pipeline sobre un commit viejo **no** es rollback: reconstruye el
+artefacto y produce bytes distintos. Es un release nuevo que se parece al anterior.
+
+## Acceso del docente
+
+El servicio es **público y no requiere autenticación**, por decisión explícita para
+simplificar la evaluación. El enunciado pide acceso autenticado; esto lo cubre
+parcialmente y a propósito.
+
+La alternativa, documentada en `OPERACION.md`, son dos comandos: `--no-allow-unauthenticated`
+más un binding de `roles/run.invoker` al correo del docente.

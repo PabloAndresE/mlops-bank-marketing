@@ -187,6 +187,20 @@ def main() -> int:
     }
     if Path("dvc.lock").exists():
         legitimate |= set(re.findall(r"\b([0-9a-f]{32,64})\b", Path("dvc.lock").read_text()))
+    # Taller 3 added two more legitimate identities to the chain: the release bundle's
+    # digest and the published image's digest. They are derived from their own records,
+    # not hardcoded, so this keeps working when a new release changes both.
+    for extra, keys in ((Path("dist/bundle_index.json"), ("sha256",)),
+                        (Path("reports/deployment_digest.json"), ("digest", "bundle_sha256"))):
+        if extra.exists():
+            try:
+                data = json.loads(extra.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                continue
+            for k in keys:
+                value = str(data.get(k, "")).removeprefix("sha256:")
+                if value:
+                    legitimate.add(value)
     stale = [
         h for h in set(re.findall(r"\b([0-9a-f]{32,64})\b", blob))
         if not any(good.startswith(h) or h.startswith(good) for good in legitimate if good)

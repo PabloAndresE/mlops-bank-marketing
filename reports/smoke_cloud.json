@@ -1,0 +1,57 @@
+{
+  "target": "https://bank-marketing-api-fvzmlob4zq-uc.a.run.app",
+  "passed": 10,
+  "total": 10,
+  "checks": [
+    {
+      "name": "el servicio responde",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "GET /health devuelve 200",
+      "passed": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "el modelo está cargado",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "integridad verificada en el arranque",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "la versión del modelo es la del manifiesto",
+      "passed": true,
+      "detail": "servido v1 vs manifiesto v1"
+    },
+    {
+      "name": "el run de origen es el del manifiesto",
+      "passed": true,
+      "detail": "074cc9be0eeb..."
+    },
+    {
+      "name": "el hash del artefacto es el del manifiesto",
+      "passed": true,
+      "detail": "fdfdaf1f4a9f669d..."
+    },
+    {
+      "name": "POST /predict acepta el ejemplo documentado",
+      "passed": true,
+      "detail": "5/5 filas"
+    },
+    {
+      "name": "las predicciones igualan los control scores del manifiesto",
+      "passed": true,
+      "detail": "exactas a 1e-6"
+    },
+    {
+      "name": "las entradas inválidas se rechazan con 422",
+      "passed": true,
+      "detail": "categoría inexistente=422, edad fuera de rango=422, campo desconocido=422, tipo incorrecto=422, payload vacío=422"
+    }
+  ]
+}
