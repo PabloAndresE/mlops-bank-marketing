@@ -352,7 +352,10 @@ jobs:
   # once the thing it names has been proven to serve correctly.
   sync-docs:
     name: Sync the documented digest
-    needs: [publish, smoke]
+    # `release` is listed because this job reads needs.release.outputs; without it those
+    # expressions resolve to empty strings and the record is written with blank fields,
+    # silently, with the job still green.
+    needs: [release, publish, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -367,24 +370,41 @@ jobs:
         id: sync
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
+          IMAGE: ${{ needs.publish.outputs.image }}
           TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ needs.release.outputs.bundle_sha256 }}
+          MODEL_VERSION: ${{ needs.release.outputs.model_version }}
+          COMMIT: ${{ github.sha }}
         run: |
           python - <<'PY'
-          import os, re, pathlib
+          import json, os, re, pathlib
           digest, tag = os.environ["DIGEST"], os.environ["TAG"]
-          changed = []
           for name in ("README.md", "OPERACION.md"):
               p = pathlib.Path(name)
               if not p.exists():
                   continue
               before = p.read_text(encoding="utf-8")
-              # Replace any image digest, then correct the release label next to it.
               after = re.sub(r"sha256:[0-9a-f]{64}", digest, before)
               after = re.sub(r"\(release `v[0-9.]+`\)", f"(release `{tag}`)", after)
               if after != before:
                   p.write_text(after, encoding="utf-8")
-                  changed.append(name)
-          print("changed=" + ",".join(changed))
+
+          # The deployment record has to move with the prose that quotes it. When only the
+          # markdown was rewritten, the committed record still named the previous release
+          # and both auditors flagged the mismatch from a fresh clone -- the documentation
+          # contradicted the artifact it cited, which is precisely the failure this whole
+          # pipeline exists to prevent.
+          record = pathlib.Path("reports/deployment_digest.json")
+          record.parent.mkdir(parents=True, exist_ok=True)
+          record.write_text(json.dumps({
+              "image": os.environ["IMAGE"],
+              "digest": digest,
+              "immutable_reference": f"{os.environ['IMAGE']}@{digest}",
+              "tag": tag,
+              "commit": os.environ["COMMIT"],
+              "bundle_sha256": os.environ["BUNDLE"],
+              "model_version": os.environ["MODEL_VERSION"],
+          }, indent=2) + "\n", encoding="utf-8")
           PY
           if git diff --quiet; then
             echo "docs already in sync" >> "$GITHUB_STEP_SUMMARY"
@@ -399,7 +419,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md OPERACION.md
+          git add README.md OPERACION.md reports/deployment_digest.json
           git commit -m "docs: sync the documented digest to ${{ github.ref_name }} [skip ci]
 
           Written by the CD pipeline after the smoke tests passed, so the digest in the

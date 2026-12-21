@@ -156,6 +156,17 @@ def main() -> int:
         check("el digest citado en el README es el desplegado",
               digest in readme, f"{digest[:24]}...")
 
+    # The committed record and the prose quoting it must name the same image. They drifted
+    # once: the sync job rewrote the markdown but not reports/deployment_digest.json, so a
+    # fresh clone carried a record naming one release and a README naming the next. Both
+    # files were internally valid, which is why only a cross-check catches it.
+    readme_digests = set(re.findall(r"sha256:[0-9a-f]{64}", readme))
+    if digest and readme_digests:
+        check("el registro y la documentación citan la misma imagen",
+              readme_digests == {digest},
+              f"registro {digest[:19]}... vs README {sorted(readme_digests)[0][:19]}..."
+              if readme_digests != {digest} else "coinciden")
+
     # The documented digest must match what Cloud Run is actually serving. Every release
     # rebuilds the image, so a document that names a digest goes stale the moment the next
     # tag ships -- and nothing else in the audit would notice, because the hash is
