@@ -63,9 +63,17 @@ app = FastAPI(
     description=(
         "Scores the propensity of a contacted client to subscribe a term deposit.\n\n"
         "**The score is a ranking, not a probability.** The model was trained with "
-        "`class_weight='balanced'`, which distorts probability levels, and it was "
-        "validated on a period whose base rate differs sharply from the evaluation "
-        "period. See MODEL_CARD.md before acting on these numbers."
+        "`class_weight='balanced'`, which deliberately distorts probability levels "
+        "(Brier 0.1196). Use it to order prospects, not to quote a chance of "
+        "subscription.\n\n"
+        "**Selected under a stratified random 60/20/20 split**, with the class rate held "
+        "at 11.67% across train, validation and test. Test performance: F1 0.5150, "
+        "ROC-AUC 0.8047, 4.15x lift over the base rate.\n\n"
+        "**Caveat for real deployments:** under a chronological split the same pipeline "
+        "scores val F1 0.0000 and ROC-AUC 0.5482, because the subscription rate drifts "
+        "from 5.0% to 31.9% across the campaign. The figures above describe the course "
+        "protocol, not behaviour on future time periods. See MODEL_CARD.md and "
+        "DECISIONS.md (D9)."
     ),
 )
 

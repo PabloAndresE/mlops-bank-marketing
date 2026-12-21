@@ -358,3 +358,39 @@ def test_unknown_paths_point_at_the_real_endpoints(client):
     r = client.get("/no-such-route")
     assert r.status_code == 404
     assert "/health" in json.dumps(r.json())
+
+
+# --- the description shown in /docs --------------------------------------------------
+# The OpenAPI description is the first thing a reader sees, and it had gone stale: it
+# still warned that the model "was validated on a period whose base rate differs
+# sharply", which described the chronological split abandoned in D9. Under the current
+# stratified random split the class rate is held constant, so the warning was false.
+# Nothing tested the prose, so nothing caught it.
+
+
+def test_docs_description_matches_the_selection_protocol():
+    """The headline numbers in /docs must be the manifest's, to four decimals."""
+    manifest = json.loads(Path("release_manifest.json").read_text(encoding="utf-8"))
+    test = manifest["metrics"]["test"]
+    description = app.description
+    for value in (test["f1"], test["roc_auc"], test["brier"]):
+        assert f"{value:.4f}" in description, (
+            f"{value:.4f} missing from the API description; it may be stale"
+        )
+    assert f"{test['ap_lift_over_prevalence']:.2f}x" in description
+
+
+def test_docs_description_does_not_claim_a_temporal_protocol():
+    """D9 selects on a stratified random split; the docs must not say otherwise."""
+    description = app.description.lower()
+    assert "random" in description, "the description must state the selection protocol"
+    assert "base rate differs sharply" not in description, (
+        "stale claim from the chronological protocol"
+    )
+
+
+def test_docs_description_keeps_the_temporal_caveat():
+    """Dropping the caveat would overstate what the metrics mean for deployment."""
+    description = app.description.lower()
+    assert "chronological" in description
+    assert "0.5482" in app.description, "the measured temporal ROC-AUC must stay cited"
