@@ -9,7 +9,7 @@ cómo se revierte y qué se midió bajo carga.
 |---|---|
 | Plataforma | Google Cloud Run (`us-central1`, proyecto `mlops-taller3-usfq`) |
 | Imagen | `us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api` |
-| Digest desplegado | `sha256:3f95033272088da0f3db9934eb1f89cf26dd40782db2ee8e21b7938e570efb3c` (release `v1.4.0`) |
+| Digest desplegado | `sha256:bd5a046c121c1edfa25bf26b9f23cfe42203321b8b554dea0644887fb4d36c91` (release `v1.5.0`) |
 | Bundle | `190061186ddc9e260e48f3b2633982694aa5a93411da4aa31059fccb66bf84e7` |
 | Modelo | `bank-marketing-propensity` v1, run `074cc9be0eeb400ea9c7f6f486bd78c2` |
 | Artefacto | `fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9` |
