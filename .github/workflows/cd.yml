@@ -341,3 +341,69 @@ jobs:
             reports/LOAD_TEST_CLOUD.md
             reports/load_test_cloud.json
           retention-days: 90
+
+  # ---------------------------------------------------------------------------------
+  # Documenting a digest creates a maintenance obligation: every release rebuilds the
+  # image, so a README that names one goes stale on the next tag. Relying on someone to
+  # remember is how the docs ended up pointing at a dead image once already. This closes
+  # the loop in the pipeline that caused it.
+  #
+  # Runs only after the smoke tests pass -- the digest is written down as correct only
+  # once the thing it names has been proven to serve correctly.
+  sync-docs:
+    name: Sync the documented digest
+    needs: [publish, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write     # the one job that writes to the repository
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Rewrite the digest in the docs
+        id: sync
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, re, pathlib
+          digest, tag = os.environ["DIGEST"], os.environ["TAG"]
+          changed = []
+          for name in ("README.md", "OPERACION.md"):
+              p = pathlib.Path(name)
+              if not p.exists():
+                  continue
+              before = p.read_text(encoding="utf-8")
+              # Replace any image digest, then correct the release label next to it.
+              after = re.sub(r"sha256:[0-9a-f]{64}", digest, before)
+              after = re.sub(r"\(release `v[0-9.]+`\)", f"(release `{tag}`)", after)
+              if after != before:
+                  p.write_text(after, encoding="utf-8")
+                  changed.append(name)
+          print("changed=" + ",".join(changed))
+          PY
+          if git diff --quiet; then
+            echo "docs already in sync" >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # [skip ci] keeps this from triggering a CI run that would test nothing new.
+      - name: Commit the sync
+        if: steps.sync.outputs.changed == 'true'
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md OPERACION.md
+          git commit -m "docs: sync the documented digest to ${{ github.ref_name }} [skip ci]
+
+          Written by the CD pipeline after the smoke tests passed, so the digest in the
+          documentation is always the one proven to be serving."
+          git push origin main
+          echo "- docs synced to \`${{ needs.publish.outputs.digest }}\`" \
+            >> "$GITHUB_STEP_SUMMARY"

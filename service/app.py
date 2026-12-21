@@ -138,6 +138,38 @@ def load_model() -> None:
     )
 
 
+@app.get("/", tags=["ops"])
+def root() -> dict:
+    """Service identity and where to go next.
+
+    Without this, opening the base URL in a browser returns FastAPI's bare 404
+    `{"detail":"Not Found"}`, which reads like a broken deployment to anyone who has not
+    memorised the route table. The root is the first thing a human tries, so it answers
+    the three questions they actually have: what is this, is it healthy, how do I call it.
+    """
+    manifest = STATE["manifest"] or {}
+    model_info = manifest.get("model", {})
+    return {
+        "service": "bank-marketing-propensity-api",
+        "description": "Propensión de contratación de un depósito a plazo (UCI Bank Marketing)",
+        "course": "MMIA 6024 — MLOps, USFQ",
+        "model": {
+            "name": model_info.get("registered_name"),
+            "version": model_info.get("version"),
+            "run_id": model_info.get("source_run_id"),
+        },
+        "status": "ok" if STATE["model"] is not None else "degraded",
+        "integrity_verified": STATE["integrity_verified"],
+        "endpoints": {
+            "health": "/health",
+            "predict": "POST /predict",
+            "docs": "/docs",
+            "openapi": "/openapi.json",
+        },
+        "repository": "https://github.com/PabloAndresE/mlops-bank-marketing",
+    }
+
+
 @app.get("/health", response_model=HealthResponse, tags=["ops"])
 def health() -> HealthResponse:
     """Liveness plus provenance: what exactly is loaded and did it verify."""

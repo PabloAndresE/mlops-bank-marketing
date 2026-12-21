@@ -91,6 +91,15 @@ def main() -> int:
         return 1
     record("el servicio responde", True)
 
+    # --- root ---------------------------------------------------------------------
+    # The base URL is what a human opens first. Before this endpoint existed it returned
+    # FastAPI's bare 404, which looks like a dead deployment.
+    status, root = request(f"{base}/", api_key=args.api_key)
+    record("GET / no devuelve 404", status == 200, f"HTTP {status}")
+    record("la raíz identifica el modelo servido",
+           root.get("model", {}).get("version") == manifest["model"]["version"],
+           f"v{root.get('model', {}).get('version')}")
+
     # --- health -------------------------------------------------------------------
     status, health = request(f"{base}/health", api_key=args.api_key)
     record("GET /health devuelve 200", status == 200, f"HTTP {status}")

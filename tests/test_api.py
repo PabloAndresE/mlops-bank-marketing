@@ -296,3 +296,32 @@ def test_null_is_accepted_where_the_contract_says_nullable():
             assert resp.status_code == 200, (
                 f"{field}=null rejected with HTTP {resp.status_code}: {resp.text}"
             )
+
+
+# --- the root endpoint ---------------------------------------------------------------
+# Added after opening the deployed base URL in a browser returned FastAPI's bare
+# `{"detail":"Not Found"}`. Every route worked; the one a human tries first did not
+# exist. These pin that down so it cannot silently regress.
+
+
+def test_root_is_not_a_404(client):
+    response = client.get("/")
+    assert response.status_code == 200, (
+        "the base URL must not 404; it is the first thing anyone opens"
+    )
+
+
+def test_root_identifies_the_model_it_is_serving(client):
+    body = client.get("/").json()
+    contract = json.loads(Path("service/contract.json").read_text(encoding="utf-8"))
+    manifest = json.loads(Path("release_manifest.json").read_text(encoding="utf-8"))
+    assert body["model"]["version"] == manifest["model"]["version"]
+    assert body["model"]["run_id"] == manifest["model"]["source_run_id"]
+    assert contract  # the contract must exist for the service to mean anything
+
+
+def test_root_points_at_the_real_endpoints(client):
+    body = client.get("/").json()
+    for path in ("/health", "/docs"):
+        assert client.get(path).status_code == 200, f"{path} is advertised but missing"
+    assert body["endpoints"]["health"] == "/health"
