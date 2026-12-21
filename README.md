@@ -549,7 +549,7 @@ y anonimizado (ver [`DATA_DESCRIPTOR.md`](DATA_DESCRIPTOR.md)).
 ## Pruebas y gobernanza
 
 ```bash
-make test   # 60 pruebas
+make test   # 64 pruebas
 ```
 
 Auditoría del repositorio contra cada requisito literal del enunciado:
@@ -558,7 +558,7 @@ Auditoría del repositorio contra cada requisito literal del enunciado:
 python scripts/audit_taller2.py   # 38/38
 ```
 
-44 pruebas de API, 11 del pipeline y 5 del release. Las de entradas inválidas son el núcleo:
+48 pruebas de API, 11 del pipeline y 5 del release. Las de entradas inválidas son el núcleo:
 categorías inexistentes, numéricos fuera de rango, campos faltantes, tipos incorrectos,
 campos desconocidos, cuerpos malformados e historial de contacto contradictorio, todos 422.
 `test_schema_matches_contract` detecta la deriva entre el esquema Pydantic y el contrato.
@@ -576,7 +576,7 @@ campos desconocidos, cuerpos malformados e historial de contacto contradictorio,
 ```bash
 make setup     # venv + dependencias fijadas
 make data      # descarga desde UCI, verifica el SHA-256
-make test      # 60 tests, incluidas las verificaciones de fuga
+make test      # 64 tests, incluidas las verificaciones de fuga
 make train     # 28 runs de MLflow (~1 min)
 make seeds     # replicación en 5 semillas del conjunto de candidatos
 make select    # comparación, selección, evaluación en test, registry, exports/
@@ -636,7 +636,7 @@ scripts/smoke_test.py   smoke tests contra cualquier URL desplegada
 scripts/load_test.py    latencia, throughput y errores bajo concurrencia
 scripts/audit_taller2.py  auditoría de los requisitos del enunciado
 .github/workflows/   ci.yml (tests del contrato) y cd.yml (release → deploy)
-tests/               60 tests, incluidas las verificaciones de fuga
+tests/               64 tests, incluidas las verificaciones de fuga
 DECISIONS.md         bitácora de decisiones + pre-registros P1/P2 y sus resultados
 OPERACION.md         arquitectura, costos, rollback, escalabilidad, bloqueos
 artifacts/           tabla comparativa, esquema de serving, figuras de evaluación
@@ -731,7 +731,7 @@ gcloud storage ls gs://mlops-taller3-usfq-releases/releases/
 ## CI
 
 `.github/workflows/ci.yml` corre en cada push y PR a `main`: recupera el dataset con DVC
-verificando su hash, ejecuta los 60 tests del contrato, verifica el manifiesto, comprueba
+verificando su hash, ejecuta los 64 tests del contrato, verifica el manifiesto, comprueba
 que el bundle hace round-trip y pasa la auditoría del enunciado. Las evidencias quedan
 como artefactos del workflow.
 
@@ -742,7 +742,7 @@ como artefactos del workflow.
 | # | Job | Qué hace |
 |---|---|---|
 | 1 | release | construye el bundle, lo recupera y re-puntúa, lo sube a GCS y verifica el round-trip |
-| 2 | tests | 60 tests del contrato contra el release |
+| 2 | tests | 64 tests del contrato contra el release |
 | 3 | publish | build y push a Artifact Registry; registra el digest |
 | 4 | deploy | `gcloud run deploy` **por digest** y verifica que la revisión corriendo lo use |
 | 5 | smoke | smoke tests y medición de carga contra la URL pública |
