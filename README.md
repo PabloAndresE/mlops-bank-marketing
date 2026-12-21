@@ -679,13 +679,13 @@ Toda la cadena está encadenada por hashes, y cada eslabón se verifica en el pi
 | Dataset | `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` |
 | Artefacto del modelo | `fdfdaf1f4a9f669ddd9b986fd09801c34dbc3f1fe69021a7d2e5ab81880ec9e9` |
 | Bundle del release | `190061186ddc9e260e48f3b2633982694aa5a93411da4aa31059fccb66bf84e7` |
-| Imagen | `sha256:bd5a046c121c1edfa25bf26b9f23cfe42203321b8b554dea0644887fb4d36c91` |
+| Imagen | `sha256:84bef120e5e9be27143f2fedcc96522a499e42ad51ac7bc6c8a6e82b6241ac92` |
 | Modelo | `bank-marketing-propensity` v1, run `074cc9be0eeb400ea9c7f6f486bd78c2` |
 
-**Referencia inmutable desplegada** (release `v1.5.0`):
+**Referencia inmutable desplegada** (release `v1.6.0`):
 
 ```
-us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api@sha256:bd5a046c121c1edfa25bf26b9f23cfe42203321b8b554dea0644887fb4d36c91
+us-central1-docker.pkg.dev/mlops-taller3-usfq/bank-marketing/bank-marketing-api@sha256:84bef120e5e9be27143f2fedcc96522a499e42ad51ac7bc6c8a6e82b6241ac92
 ```
 
 El digest de la imagen es el único eslabón que cambia con cada release: el dataset, el
